@@ -1,3 +1,4 @@
+import { addOfficialNote } from "./officialNotes";
 import writerPrompt from "./prompts/writer.md?raw";
 import auditorPrompt from "./prompts/auditor.md?raw";
 import fixerPrompt from "./prompts/fixer.md?raw";
@@ -250,6 +251,8 @@ export async function writeArticle(
   article.meta_description = trimTo(article.meta_description, 155, true);
 
   if (article.faq.length) article.body_markdown = dropBodyFaq(article.body_markdown);
+  // Official health note (written by us from a checked government page, never by the AI): added last so the fact check never sees it.
+  article.body_markdown = addOfficialNote(article.body_markdown, `${guide ? guide.map((g) => g.title).join(" ") : product.title} ${article.h1} ${links?.selfKeyword ?? ""}`);
   const checks = runChecks(article);
   const remaining: AuditProblem[] = [
     ...report.unsupported,

@@ -59,7 +59,7 @@ export function runChecks(a: Article) {
   const words = [a.tldr, a.body_markdown.replace(/!\[[^\]]*\]\([^)]*\)/g, ""), ...a.faq.map((f) => f.q + " " + f.a)].join("\n").split(/\s+/).filter(Boolean).length;
   const productLinks = (a.body_markdown.match(/\{\{PRODUCT_URL(?::[a-z0-9_-]+)?\}\}/g) || []).length;
   // Links to the store's own collections and articles are added by the app (see links.ts) and are allowed.
-  const otherLinks = (a.body_markdown.match(/\]\((?!\{\{PRODUCT_URL|\/(?:collections|blogs)\/[a-z0-9_\/-]+\))[^)]+\)/g) || []).length;
+  const otherLinks = (a.body_markdown.match(/\]\((?!\{\{PRODUCT_URL|\/(?:collections|blogs)\/[a-z0-9_\/-]+\)|https:\/\/www\.healthdirect\.gov\.au\/[a-z0-9-]+\))[^)]+\)/g) || []).length;
   const h2 = (a.body_markdown.match(/^## /gm) || []).length;
   const issues: string[] = [];
   if (a.title_tag.length > 60) issues.push(`Title tag is ${a.title_tag.length} characters (max 60)`);
