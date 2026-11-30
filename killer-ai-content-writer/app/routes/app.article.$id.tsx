@@ -6,7 +6,8 @@ import { saveChosen } from "../lib/facts.server";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import { dedupeArticle, getArticle, removeFlaggedSentence, reviewSentence, saveEdits, setSent } from "../lib/articles.server";
-import { autoPublishCleared } from "../lib/schedule.server";
+import { autoPublishCleared, effectiveZone, shopInfo } from "../lib/schedule.server";
+import db from "../db.server";
 import { loadEffectiveSettings } from "../lib/settings.server";
 import { PublishError, sendToShopify } from "../lib/publish.server";
 import { pickedImage } from "../lib/files.server";
@@ -36,6 +37,18 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   )
     .flat()
     .slice(0, 24);
+  const due = await db.scheduledPost.findFirst({ where: { shop: session.shop, articleId: article.id }, select: { publishAt: true } });
+  const dueText = due
+    ? new Intl.DateTimeFormat("en-AU", {
+        timeZone: effectiveZone(settings, (await shopInfo(admin)).tz),
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        hour: "numeric",
+        minute: "2-digit",
+      }).format(due.publishAt)
+    : "";
+  const dueFuture = !!due && due.publishAt.getTime() > Date.now();
   const blogs = await listBlogs(admin);
   const domain = await primaryDomain(admin);
   if (article.result) {
@@ -63,6 +76,8 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
       tldrFont: settings.tldrFont,
     },
     article,
+    dueText,
+    dueFuture,
     handle: product?.facts.handle ?? "",
     productTitle: guideIds ? "Buying guide" : product?.facts.title ?? "",
     backHref: guideIds ? `/app/guide/${guideIds.join("-")}` : `/app/product/${article.productId}`,
@@ -160,6 +175,8 @@ function ArticleReview({
   productTitle,
   url,
   publishMode,
+  dueText,
+  dueFuture,
   store,
   images,
   tldrStyle,
@@ -186,6 +203,8 @@ function ArticleReview({
   productTitle: string;
   url: string;
   publishMode: "draft" | "live";
+  dueText: string;
+  dueFuture: boolean;
   store: string;
 }) {
   const fetcher = useFetcher<{ saved: boolean }>();
@@ -580,6 +599,9 @@ function ArticleReview({
                 Publish now
               </s-button>
             ) : null}
+            {!sent.published && dueText ? (
+              <s-text color="subdued">{dueFuture ? `Due to be published: ${dueText}` : `Was due to be published: ${dueText}`}</s-text>
+            ) : null}
             {dirty ? <s-text color="subdued">Save your changes first, then update Shopify.</s-text> : null}
           </s-stack>
         ) : (
@@ -733,7 +755,7 @@ function ArticleReview({
 }
 
 export default function ArticlePage() {
-  const { article, handle, backHref, productTitle, publishMode, store, images, tldrStyle, toc, author, blogs, domain, orgDefaults, keyword } = useLoaderData<typeof loader>();
+  const { article, dueText, dueFuture, handle, backHref, productTitle, publishMode, store, images, tldrStyle, toc, author, blogs, domain, orgDefaults, keyword } = useLoaderData<typeof loader>();
   const { revalidate, state } = useRevalidator();
 
   useEffect(() => {
@@ -780,7 +802,7 @@ export default function ArticlePage() {
   }
 
   const url = handle ? `/products/${handle}` : "#";
-  return <ArticleReview key={JSON.stringify(r)} articleId={article.id} r={r} back={back} productTitle={productTitle} url={url} publishMode={publishMode} store={store} images={images} tldrStyle={tldrStyle} toc={toc} author={author} handle={handle} blogs={blogs} domain={domain} orgDefaults={orgDefaults} keyword={keyword} />;
+  return <ArticleReview key={JSON.stringify(r)} articleId={article.id} r={r} back={back} productTitle={productTitle} url={url} publishMode={publishMode} dueText={dueText} dueFuture={dueFuture} store={store} images={images} tldrStyle={tldrStyle} toc={toc} author={author} handle={handle} blogs={blogs} domain={domain} orgDefaults={orgDefaults} keyword={keyword} />;
 }
 
 export function ErrorBoundary() {
