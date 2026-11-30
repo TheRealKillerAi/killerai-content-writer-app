@@ -13,6 +13,7 @@ import {
   removeSections,
   repairLink,
   runChecks,
+  dropBodyFaq,
   splitSentences,
   verifyLabels,
   plainText,
@@ -72,6 +73,7 @@ export async function writeArticle(
   article.faq = Array.isArray(article.faq) ? article.faq : [];
   article.tldr = article.tldr ?? "";
   article.body_markdown = article.body_markdown ?? "";
+  if (article.faq.length) article.body_markdown = dropBodyFaq(article.body_markdown);
 
   const audit = async (art: Article): Promise<AuditReport> => {
     const sentences = splitSentences(art);
@@ -216,12 +218,12 @@ export async function writeArticle(
         await progress("Looking for a related article to link");
         const pick = await call<{ index?: number | null; anchor?: string }>(
           'You choose ONE existing blog article that readers of a new article would genuinely want to read next, or none. Return ONLY JSON {"index": <number from the list, or null>, "anchor": "<2 to 5 words copied exactly from the NEW ARTICLE BODY>"}. Choose an article on the same subject or a closely related broader theme (for example a reusable bag article can link to plastic-free living or single-use plastic articles; a kitchen product can link to low-waste kitchen articles). Do NOT choose an article that covers the same topic or search phrase as the new article, nor one only loosely connected by a shared word, material or product type (two articles that both mention silicone, bamboo or cotton are NOT related for that reason). The link will sit on words inside one paragraph, so choose an article only if a reader of that paragraph would want to continue to it; when in doubt return null. The anchor must never be the name or type of the product the new article is about. If nothing is clearly useful to the reader, return {"index": null, "anchor": ""}. The anchor must be words that already appear in an ordinary paragraph of the NEW ARTICLE BODY (not a heading, not the first paragraph) and that point naturally to the chosen article\'s subject.',
-          `NEW ARTICLE TITLE\n${article.h1}\n\nNEW ARTICLE SEARCH PHRASE\n${links.selfKeyword}\n\nNEW ARTICLE BODY\n${article.body_markdown.replace(/\]\([^)]*\)/g, "]")}\n\nEXISTING ARTICLES\n${candidates.map((a, i) => `${i}: ${a.title}`).join("\n")}`,
+          `PRODUCT THE NEW ARTICLE IS ABOUT (never use its name or type as the anchor)\n${guide ? guide.map((g) => g.title).join(", ") : product.title}\n\nNEW ARTICLE TITLE\n${article.h1}\n\nNEW ARTICLE SEARCH PHRASE\n${links.selfKeyword}\n\nNEW ARTICLE BODY\n${article.body_markdown.replace(/\]\([^)]*\)/g, "]")}\n\nEXISTING ARTICLES\n${candidates.map((a, i) => `${i}: ${a.title}`).join("\n")}`,
           0,
         );
         const chosen = typeof pick?.index === "number" ? candidates[pick.index] : undefined;
         if (chosen && pick.anchor) {
-          const placed = addLinkOnPhrase(article.body_markdown, pick.anchor, chosen.path, guide ? guide.map((g) => g.title).join(" ") : product.title);
+          const placed = addLinkOnPhrase(article.body_markdown, pick.anchor, chosen.path, guide ? guide.map((g) => g.title).join(" ") : `${product.title} ${article.h1} ${links.selfKeyword ?? ""}`);
           if (placed) {
             article.body_markdown = placed.md;
             withLinks.added.push({ kind: "article", phrase: placed.phrase, path: chosen.path });
@@ -247,6 +249,7 @@ export async function writeArticle(
   article.title_tag = trimTo(article.title_tag, 60, false);
   article.meta_description = trimTo(article.meta_description, 155, true);
 
+  if (article.faq.length) article.body_markdown = dropBodyFaq(article.body_markdown);
   const checks = runChecks(article);
   const remaining: AuditProblem[] = [
     ...report.unsupported,

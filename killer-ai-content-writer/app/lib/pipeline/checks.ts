@@ -77,6 +77,10 @@ export function runChecks(a: Article) {
     .filter((x) => x.words > 0 && x.words < 8)
     .forEach((x) => issues.push(`Thin section "${x.title}" (${x.words} words): check it still answers its heading`));
   if (/^\s*[-*]\s*(\*\*\s*\*\*)?\s*$/m.test(a.body_markdown)) issues.push("An empty bullet");
+  const h2s = [...a.body_markdown.matchAll(/^## (.+)$/gm)].map((m) => m[1]);
+  if (a.faq.length && h2s.some((h) => /\b(faq|frequently asked|common questions)\b/i.test(h))) issues.push("The FAQ appears twice (once in the body and once as the FAQ list)");
+  if (a.body_markdown.split(/\n{2,}/).some((blk) => /^\s*(?:[-*]|\d+\.)\s/.test(blk) && blk.trim().split("\n").filter((l) => /^\s*(?:[-*]|\d+\.)\s/.test(l)).length === 1))
+    issues.push("A list has only one item: write it as a sentence or add the other items");
   if (a.faq.length < 2) issues.push(`Only ${a.faq.length} FAQ item${a.faq.length === 1 ? "" : "s"}`);
   if (LEAKS.test(all)) issues.push(`Leaked wording: "${all.match(LEAKS)![0]}"`);
   const stray = PLACEHOLDERS.find(([re]) => re.test(all));
@@ -156,7 +160,7 @@ export function plainText(v: unknown): string {
 
 // Words that make a safety, material or performance claim. If a sentence uses one, the product data must use it too.
 const CLAIM_WORDS = new Set(
-  "certified certification tested proven guarantee guaranteed warranty lifetime award clinically hypoallergenic antibacterial antimicrobial waterproof microwave freezer oven dishwasher biodegradable compostable organic vegan toxic bpa fda eco lead odour odor recyclable recycled".split(" "),
+  "certified certification tested proven guarantee guaranteed warranty lifetime award clinically hypoallergenic antibacterial antimicrobial waterproof microwave freezer oven dishwasher biodegradable compostable organic vegan toxic bpa fda eco lead odour odor recyclable recycled night overnight daytime".split(" "),
 );
 const NEG = /\b(not|no|never|without|cannot|cant|dont|doesnt|isnt|non|avoid|unsafe)\b/;
 
@@ -217,8 +221,11 @@ export function verifyLabels(
     const claimBad = sentWords.some((w) => CLAIM_WORDS.has(w) && !claimInHay(w));
     const evText = quotes.join(" ");
     const negBad = !!evText && NEG.test(evText) !== NEG.test(sentFlat);
+    // "Avoid X and Y": every item named must be in the data (stops "detergents" being swapped for "stain removers").
+    const avoidObj = /\bavoid(?:ing)?\s+(.+?)(?:,?\s+(?:as|because|since|so|which|that)\b|[.!?]|$)/i.exec(s.text)?.[1];
+    const avoidBad = !!avoidObj && flat(avoidObj).split(" ").filter((w) => w.length >= 4 && !STOP.has(w)).some((w) => !inHay(w));
 
-    const supported = numsOk && !colourBad && !claimBad && !negBad && ((found && cover >= 0.5) || cover >= 0.85);
+    const supported = numsOk && !colourBad && !claimBad && !negBad && !avoidBad && ((found && cover >= 0.5) || cover >= 0.85);
     if (!supported)
       unsupported.push({
         text: s.text,
@@ -226,7 +233,9 @@ export function verifyLabels(
           ? `a figure or count here isn't in the product data (${c.category})`
           : claimBad
             ? `makes a claim the product data doesn't mention (${c.category})`
-            : colourBad
+            : avoidBad
+              ? `names something to avoid that the product data doesn't mention (${c.category})`
+              : colourBad
               ? `names a colour the product data doesn't have (${c.category})`
               : negBad
                 ? `the evidence says something different (${c.category})`
@@ -418,4 +427,10 @@ export function removeSentence(a: Article, flagged: string): Article | null {
     next.body_html = re.test(a.body_html) ? a.body_html.replace(re, "").replace(/<(p|li)[^>]*>\s*<\/\1>\s*/gi, "") : undefined;
   }
   return next;
+}
+
+/** The FAQ is shown from the FAQ list, so an FAQ section the writer also left in the body would print twice. Removes it (it runs to the next H2). */
+export function dropBodyFaq(md: string): string {
+  const parts = md.split(/(?=^## )/m);
+  return parts.filter((p) => !/^## .*\b(faq|frequently asked|common questions)\b/i.test(p)).join("");
 }
