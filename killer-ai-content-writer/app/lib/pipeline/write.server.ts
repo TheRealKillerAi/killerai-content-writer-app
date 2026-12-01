@@ -15,6 +15,7 @@ import {
   repairLink,
   runChecks,
   dropBodyFaq,
+  dedupeProductLinks,
   splitSentences,
   verifyLabels,
   plainText,
@@ -51,13 +52,16 @@ export async function writeArticle(
     return r.json;
   };
 
-  const facts = `PRODUCT DATA\n${JSON.stringify(guide ?? product, null, 2)}\n\nMERCHANT FACTS\n${JSON.stringify(
+  // Variant weights are usually shipping weights, which shoppers never see: the writer and the checker must not use them.
+  const noWeights = (p: ProductFacts): ProductFacts => ({ ...p, variant_weights: [] });
+  const shown = guide ? guide.map(noWeights) : noWeights(product);
+  const facts = `PRODUCT DATA\n${JSON.stringify(shown, null, 2)}\n\nMERCHANT FACTS\n${JSON.stringify(
     merchant.known,
     null,
     2,
   )}\n\nUNKNOWN TO THE MERCHANT (do not cover, estimate or hint at these)\n${JSON.stringify(merchant.unknown)}`;
   // What the checker searches: the product data and the merchant's answers as plain text (not the JSON the writer saw).
-  const plain = plainText([guide ?? product, Object.values(merchant.known)]);
+  const plain = plainText([shown, Object.values(merchant.known)]);
   const gaps = [...(angle.needs_info?.filter(Boolean) ?? []), ...merchant.unknown];
 
   await progress("Writing the article");
@@ -247,10 +251,13 @@ export async function writeArticle(
   }
 
   // Last resort if the model still left these too long: cut at a sentence or word boundary.
-  article.title_tag = trimTo(article.title_tag, 60, false);
+  // The theme adds the store name to the page title, so the title has to leave room for it.
+  const suffix = settings.businessName?.trim() ? ` – ${settings.businessName.trim()}`.length : 0;
+  article.title_tag = trimTo(article.title_tag, Math.max(30, 60 - suffix), false);
   article.meta_description = trimTo(article.meta_description, 155, true);
 
   if (article.faq.length) article.body_markdown = dropBodyFaq(article.body_markdown);
+  article.body_markdown = dedupeProductLinks(article.body_markdown);
   // Official health note (written by us from a checked government page, never by the AI): added last so the fact check never sees it.
   article.body_markdown = addOfficialNote(article.body_markdown, `${guide ? guide.map((g) => g.title).join(" ") : product.title} ${article.h1} ${links?.selfKeyword ?? ""}`);
   const checks = runChecks(article);

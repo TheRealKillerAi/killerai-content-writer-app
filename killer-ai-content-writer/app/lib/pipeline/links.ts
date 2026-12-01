@@ -123,6 +123,14 @@ function place(lines: Line[], stems: string[]): Found | null {
   return null;
 }
 
+// Words that make a poor link anchor on their own (they say nothing about where the link goes).
+const WEAK = new Set(["kitchen", "home", "household", "everyday", "daily", "job", "task", "thing", "simple", "small", "best", "good", "great", "better"].map((w) => topicStem(w)));
+/** An anchor made only of weak words, or containing an adverb ("occasionally"), tells the reader nothing about the target page. */
+function weakAnchor(text: string): boolean {
+  const ws = text.toLowerCase().match(/[a-z][a-z-]*/g) ?? [];
+  return !ws.length || ws.some((w) => w.length > 4 && w.endsWith("ly")) || ws.every((w) => STOP.has(w) || WEAK.has(topicStem(w)));
+}
+
 type Scored = { stems: string[]; shared: string[]; score: number };
 
 /** How relevant a collection or article is to this text, from the topic words they share. */
@@ -151,6 +159,7 @@ export function addInternalLinks(
   const selfStems = new Set([...topicStems(targets.selfKeyword), ...topicStems(selfTitle)]);
   const link = (kind: AddedLink["kind"], found: Found, path: string) => {
     const l = lines[found.line];
+    if (weakAnchor(found.text)) return;
     l.text = `${l.text.slice(0, found.start)}[${found.text}](${path})${l.text.slice(found.end)}`;
     l.ok = false; // at most one added link per paragraph
     added.push({ kind, phrase: found.text, path });
@@ -161,7 +170,7 @@ export function addInternalLinks(
       .filter((a) => !(a.keyword && targets.selfKeyword && sameKeyword(a.keyword, targets.selfKeyword)))
       .map((a) => ({ a, r: relevance(`${a.keyword ?? ""} ${a.title}`, counts, selfStems, avoid) }))
       // A related article must share at least two topic words with this one, one of them used more than once.
-      .filter((x): x is { a: LinkArticle; r: Scored } => !!x.r && x.r.shared.length >= 2 && x.r.shared.length / x.r.stems.length >= 0.5 && x.r.score >= 4)
+      .filter((x): x is { a: LinkArticle; r: Scored } => !!x.r && x.r.shared.filter((s) => !WEAK.has(s)).length >= 2 && x.r.shared.length / x.r.stems.length >= 0.5 && x.r.score >= 4)
       .sort((x, y) => y.r.score - x.r.score);
     for (const { a, r } of ranked) {
       const found = place(lines, r.shared);

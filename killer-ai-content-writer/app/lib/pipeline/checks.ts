@@ -2,7 +2,7 @@
 import type { Article, AuditReport } from "./types";
 
 const LEAKS =
-  /product (data|information|details|description|listing)|as (described|listed|stated|specified|noted|shown) (in|on|by) (the|our) |according to the (data|information)|store currency|example\.com|\bUNVERIFIED\b|\[(INTERNAL|EXTERNAL)|not going to invent|deliberately not|dollar figure|reputable (health )?organi[sz]ation|for background only|merchant facts/i;
+  /product (data|information|details|description|listing)|as (described|listed|stated|specified|noted|shown) (in|on|by) (the|our) |\b(is|are) (listed|rated|stated|described|specified) (for|as)\b|\b(a|its|their|the) stated (lifespan|life|capacity|size|weight)\b|\bstated (two|three|one|[0-9])|according to the (data|information)|store currency|example\.com|\bUNVERIFIED\b|\[(INTERNAL|EXTERNAL)|not going to invent|deliberately not|dollar figure|reputable (health )?organi[sz]ation|for background only|merchant facts/i;
 // Text that only another app's editor or a template would leave behind: editor links, "Author" placeholders, image notes.
 const PLACEHOLDERS: [RegExp, string][] = [
   [/tryautoseo|article-editor|\bapp\.[a-z0-9-]+\.(?:com|io|ai)\/[^\s)]*editor/i, "a link into another app's editor"],
@@ -81,6 +81,13 @@ export function runChecks(a: Article) {
   if (a.faq.length && h2s.some((h) => /\b(faq|frequently asked|common questions)\b/i.test(h))) issues.push("The FAQ appears twice (once in the body and once as the FAQ list)");
   if (a.body_markdown.split(/\n{2,}/).some((blk) => /^\s*(?:[-*]|\d+\.)\s/.test(blk) && blk.trim().split("\n").filter((l) => /^\s*(?:[-*]|\d+\.)\s/.test(l)).length === 1))
     issues.push("A list has only one item: write it as a sentence or add the other items");
+  const reps = new Map<string, number>();
+  for (const m of `${a.body_markdown} ${a.faq.map((f) => `${f.q} ${f.a}`).join(" ")}`.matchAll(/\b\d+(?:\.\d+)?(?:\s?(?:to|-)\s?\d+)?\s?(?:cm|mm|ml|kg|g|l|months?|years?|weeks?|days?|hours?|minutes?|degrees|%)\b/gi)) {
+    const k = m[0].toLowerCase().replace(/\s+/g, "");
+    reps.set(k, (reps.get(k) ?? 0) + 1);
+  }
+  const repeated = [...reps].filter(([, n]) => n >= 4).map(([k, n]) => `"${k}" ${n} times`);
+  if (repeated.length) issues.push(`The same figure is repeated too often: ${repeated.join(", ")}. State each fact once`);
   if (a.faq.length < 2) issues.push(`Only ${a.faq.length} FAQ item${a.faq.length === 1 ? "" : "s"}`);
   if (LEAKS.test(all)) issues.push(`Leaked wording: "${all.match(LEAKS)![0]}"`);
   const stray = PLACEHOLDERS.find(([re]) => re.test(all));
@@ -160,7 +167,7 @@ export function plainText(v: unknown): string {
 
 // Words that make a safety, material or performance claim. If a sentence uses one, the product data must use it too.
 const CLAIM_WORDS = new Set(
-  "certified certification tested proven guarantee guaranteed warranty lifetime award clinically hypoallergenic antibacterial antimicrobial waterproof microwave freezer oven dishwasher biodegradable compostable organic vegan toxic bpa fda eco lead odour odor recyclable recycled night overnight daytime".split(" "),
+  "certified certification tested proven guarantee guaranteed warranty lifetime award clinically hypoallergenic antibacterial antimicrobial waterproof microwave freezer oven dishwasher biodegradable compostable organic vegan toxic bpa fda eco lead odour odor recyclable recycled night overnight daytime ergonomic larger bigger stovetop sturdy durable lightweight heavy-duty comfortable".split(" "),
 );
 const NEG = /\b(not|no|never|without|cannot|cant|dont|doesnt|isnt|non|avoid|unsafe)\b/;
 
@@ -433,4 +440,17 @@ export function removeSentence(a: Article, flagged: string): Article | null {
 export function dropBodyFaq(md: string): string {
   const parts = md.split(/(?=^## )/m);
   return parts.filter((p) => !/^## .*\b(faq|frequently asked|common questions)\b/i.test(p)).join("");
+}
+
+/** Each product is linked once. The writer sometimes links a product in its section and again in the closing section: keep the last (the call to action) and leave the earlier mentions as plain words. */
+export function dedupeProductLinks(md: string): string {
+  const re = /\[([^\]]+)\]\(\{\{PRODUCT_URL:([a-z0-9_-]+)\}\}\)/g;
+  const seen = new Map<string, number>();
+  for (const m of md.matchAll(re)) seen.set(m[2], (seen.get(m[2]) ?? 0) + 1);
+  const left = new Map(seen);
+  return md.replace(re, (all, text: string, h: string) => {
+    const n = left.get(h) ?? 1;
+    left.set(h, n - 1);
+    return n > 1 ? text : all;
+  });
 }

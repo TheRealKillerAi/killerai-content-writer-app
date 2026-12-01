@@ -118,7 +118,7 @@ export const LANGUAGE_NAMES: Record<AppSettings["language"], string> = {
 
 const BASELINE_VOICE = `- Second person, calm and plain-spoken. Short paragraphs.
 - Opens with the reader's real questions, then gives a direct answer early.
-- Balanced and honest: says when a product is not for everyone, names trade-offs, mentions alternatives fairly. Never pushy.
+- Honest and never pushy: names a trade-off only when the product information states it. Never says who should or should not buy a product unless the information says so.
 - Careful with claims: "can", "may", "according to the instructions". Open about what it cannot promise, without commenting on its own writing process.
 - Health topics: follow the supplied instructions, see a qualified health professional, end with a general-information-only note.
 - Structure: TL;DR first, question-style H2s, short lists for trade-offs, a gentle product section near the end.
