@@ -112,7 +112,11 @@ async function loadCollectionHandles(admin: Admin): Promise<Set<string> | null> 
       { after },
     );
     d.collections.nodes.forEach((c) => out.add(c.handle));
-    if (!d.collections.pageInfo.hasNextPage) return out;
+    if (!d.collections.pageInfo.hasNextPage) {
+      // Every store has these built-in collection pages even though they are not in the collections list.
+      ["all", "vendors", "types"].forEach((h) => out.add(h));
+      return out;
+    }
     after = d.collections.pageInfo.endCursor;
   }
   return null;
@@ -169,15 +173,18 @@ export async function isProtected(shop: string, post: BlogPost): Promise<boolean
   return rows.some((r) => (r.kind === "post" && r.ref === post.id.split("/").pop()) || (r.kind === "blog" && r.ref === post.blogHandle));
 }
 
-export type RefreshList = { reviews: PostReview[]; shown: number; totalPosts: number | null; skippedChecks: string[]; protectedCount: number };
+export type ListReview = PostReview & { ignored: boolean; ignoredBy: "post" | "blog" | null };
+export type RefreshList = { reviews: ListReview[]; shown: number; totalPosts: number | null; skippedChecks: string[]; protectedCount: number };
 
-export async function loadRefreshList(admin: Admin, shop: string, limit = 100): Promise<RefreshList> {
+export async function loadRefreshList(admin: Admin, shop: string, limit = 100, showIgnored = false): Promise<RefreshList> {
   const protectedRows = await db.refreshProtected.findMany({ where: { shop } });
   const isProt = (p: BlogPost) => protectedRows.some((r) => (r.kind === "post" && r.ref === p.id.split("/").pop()) || (r.kind === "blog" && r.ref === p.blogHandle));
   const all = await loadPosts(admin, limit);
-  const posts = all.filter((p) => !isProt(p));
+  const posts = showIgnored ? all : all.filter((p) => !isProt(p));
+  const how = (p: BlogPost): "post" | "blog" | null =>
+    protectedRows.some((r) => r.kind === "post" && r.ref === p.id.split("/").pop()) ? "post" : protectedRows.some((r) => r.kind === "blog" && r.ref === p.blogHandle) ? "blog" : null;
   const { ctx, skippedChecks, totalPosts } = await buildContext(admin, shop, posts);
-  let reviews = posts.map((p) => analysePost(p, ctx));
+  let reviews: ListReview[] = posts.map((p) => ({ ...analysePost(p, ctx), ignored: !!how(p), ignoredBy: how(p) }));
   if (skippedChecks.length) {
     const drop = new Set([...(ctx.skipCollections ? ["collection_gone"] : []), ...(ctx.skipPosts ? ["post_gone"] : [])]);
     reviews = reviews.map((r) => {
@@ -185,8 +192,8 @@ export async function loadRefreshList(admin: Admin, shop: string, limit = 100): 
       return { ...r, signals: r.signals.filter((s) => !drop.has(s.id)), priority: r.priority - lost };
     });
   }
-  reviews.sort((a, b) => b.priority - a.priority || a.post.updatedAt.localeCompare(b.post.updatedAt));
-  return { reviews, shown: reviews.length, totalPosts, skippedChecks, protectedCount: all.length - posts.length };
+  reviews.sort((a, b) => Number(a.ignored) - Number(b.ignored) || b.priority - a.priority || a.post.updatedAt.localeCompare(b.post.updatedAt));
+  return { reviews, shown: reviews.length, totalPosts, skippedChecks, protectedCount: all.filter(isProt).length };
 }
 
 /** Published blog posts a link can be pointed at (newest first), for the "replace with a blog post" choice. */

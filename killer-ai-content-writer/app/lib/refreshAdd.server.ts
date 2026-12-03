@@ -9,7 +9,9 @@ const numbersIn = (t: string) => (t.match(/\d+(?:[.,]\d+)?/g) ?? []).map((n) => 
 const words = (t: string) => (t.trim() ? t.trim().split(/\s+/).length : 0);
 
 const RULES_COMMON = `- Use ONLY what the post says. Add no facts, names, numbers, dates, claims or advice that are not in the post.
-- Keep the author's voice. Write Australian English. Plain text only: no HTML, no markdown.`;
+- Keep the author's voice. Write Australian English. Plain text only: no HTML, no markdown.
+- State facts directly, the way the store would tell a customer. NEVER refer to the post itself or its writer: no "the post says", "this article", "it says", "the author", "linked in the post", "as mentioned", and no question such as "What does the post say...".`;
+const SELF_REF = /\b(the|this|our|that) (post|article|blog|blog post|author|writer)\b|\b(it|post|article) (says|states|suggests|mentions|points out|notes|explains)\b|\bas (mentioned|stated|noted|described) (above|earlier|here)\b/i;
 
 const guard = (s: Pick<AppSettings, "wordsToAvoid" | "neverMention" | "refreshInstructions">) =>
   [
@@ -57,6 +59,7 @@ export async function writeFaq(title: string, bodyHtml: string, settings: AppSet
       .map((x) => ({ q: String(x.q ?? "").replace(/\s+/g, " ").trim(), a: String(x.a ?? "").replace(/\s+/g, " ").trim(), quote: flat(String(x.quote ?? "")) }))
       .filter((x) => {
         if (!x.q.endsWith("?") || words(x.a) < 5 || words(x.a) > 70) return false;
+        if (SELF_REF.test(x.q) || SELF_REF.test(x.a)) return false; // an answer must not point back at the post
         if (x.quote.split(" ").length < 6 || !hay.includes(" " + x.quote + " ")) return false; // the quote must really be in the post
         if (numbersIn(x.a).some((n) => !allowed.has(n))) return false; // no figure that isn't in the post
         const key = flat(x.q);
