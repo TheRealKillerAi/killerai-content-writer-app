@@ -16,6 +16,7 @@ import {
   runChecks,
   dropBodyFaq,
   dedupeProductLinks,
+  repeatedFigures,
   splitSentences,
   verifyLabels,
   plainText,
@@ -255,6 +256,42 @@ export async function writeArticle(
   const suffix = settings.businessName?.trim() ? ` – ${settings.businessName.trim()}`.length : 0;
   article.title_tag = trimTo(article.title_tag, Math.max(30, 60 - suffix), false);
   article.meta_description = trimTo(article.meta_description, 155, true);
+
+  // Repeated figures: one targeted rewrite that merges or removes restating sentences (never adds facts).
+  const tooMany = repeatedFigures(article);
+  if (tooMany.length) {
+    await progress("Removing repeated details");
+    try {
+      const masked = maskLinks(article.body_markdown);
+      const before = { tldr: article.tldr, body_markdown: masked.text, faq: article.faq };
+      const fixed = await call<{ tldr?: string; body_markdown?: string; faq?: { q: string; a: string }[] }>(
+        'You tighten an article that repeats the same figures. Return ONLY JSON {"tldr":"","body_markdown":"","faq":[{"q":"","a":""}]}. The figures listed under REPEATED FIGURES appear too often. Rewrite so each appears at most twice in total (tldr, body and FAQ together): keep it where it is first introduced and, if it helps the reader decide, once in the FAQ or closing section. Elsewhere delete sentences that only restate it, merge them into one sentence, or refer to it without the number ("this size", "the larger one"). Rules: add NO new fact, number, claim or word of marketing; keep every distinct fact at least once; keep all headings, their order and the closing section; keep every placeholder like ⟦PRODUCT_LINK_0⟧ exactly where it is; keep the FAQ questions (you may shorten answers that restate the body); keep the voice and Australian English.',
+        `REPEATED FIGURES\n${JSON.stringify(tooMany)}\n\nARTICLE\n${JSON.stringify(before)}`,
+        0.2,
+      );
+      const body = String(fixed.body_markdown ?? "");
+      const nums = (t: string) => new Set(t.match(/\d+(?:\.\d+)?/g) ?? []);
+      const old = nums(JSON.stringify(before));
+      const mine = [...nums(JSON.stringify(fixed))];
+      const wc = (t: string) => t.split(/\s+/).filter(Boolean).length;
+      const trial = { ...article, tldr: fixed.tldr || article.tldr, body_markdown: unmaskLinks(body, masked.links), faq: Array.isArray(fixed.faq) && fixed.faq.length >= Math.min(2, article.faq.length) ? fixed.faq : article.faq };
+      const headsOf = (t: string) => (t.match(/^## .+$/gm) ?? []).join("|");
+      if (
+        body &&
+        mine.every((n) => old.has(n)) && // nothing new
+        headsOf(trial.body_markdown) === headsOf(article.body_markdown) &&
+        masked.links.every((_, i) => body.includes(mask(i))) &&
+        repeatedFigures(trial, 3).reduce((n, r) => n + r.times, 0) < repeatedFigures(article, 3).reduce((n, r) => n + r.times, 0) &&
+        wc(`${trial.tldr} ${trial.body_markdown} ${trial.faq.map((f) => `${f.q} ${f.a}`).join(" ")}`) >= Math.min(500, wc(`${article.tldr} ${article.body_markdown}`))
+      ) {
+        article.tldr = trial.tldr;
+        article.body_markdown = trial.body_markdown;
+        article.faq = trial.faq;
+      }
+    } catch (e) {
+      console.error("Repeat tightening failed", e);
+    }
+  }
 
   if (article.faq.length) article.body_markdown = dropBodyFaq(article.body_markdown);
   article.body_markdown = dedupeProductLinks(article.body_markdown);

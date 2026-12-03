@@ -81,12 +81,7 @@ export function runChecks(a: Article) {
   if (a.faq.length && h2s.some((h) => /\b(faq|frequently asked|common questions)\b/i.test(h))) issues.push("The FAQ appears twice (once in the body and once as the FAQ list)");
   if (a.body_markdown.split(/\n{2,}/).some((blk) => /^\s*(?:[-*]|\d+\.)\s/.test(blk) && blk.trim().split("\n").filter((l) => /^\s*(?:[-*]|\d+\.)\s/.test(l)).length === 1))
     issues.push("A list has only one item: write it as a sentence or add the other items");
-  const reps = new Map<string, number>();
-  for (const m of `${a.body_markdown} ${a.faq.map((f) => `${f.q} ${f.a}`).join(" ")}`.matchAll(/\b\d+(?:\.\d+)?(?:\s?(?:to|-)\s?\d+)?\s?(?:cm|mm|ml|kg|g|l|months?|years?|weeks?|days?|hours?|minutes?|degrees|%)\b/gi)) {
-    const k = m[0].toLowerCase().replace(/\s+/g, "");
-    reps.set(k, (reps.get(k) ?? 0) + 1);
-  }
-  const repeated = [...reps].filter(([, n]) => n >= 4).map(([k, n]) => `"${k}" ${n} times`);
+  const repeated = repeatedFigures(a).map((r) => `"${r.figure}" ${r.times} times`);
   if (repeated.length) issues.push(`The same figure is repeated too often: ${repeated.join(", ")}. State each fact once`);
   if (a.faq.length < 2) issues.push(`Only ${a.faq.length} FAQ item${a.faq.length === 1 ? "" : "s"}`);
   if (LEAKS.test(all)) issues.push(`Leaked wording: "${all.match(LEAKS)![0]}"`);
@@ -453,4 +448,14 @@ export function dedupeProductLinks(md: string): string {
     left.set(h, n - 1);
     return n > 1 ? text : all;
   });
+}
+
+/** Measurements, lifespans and similar figures that appear in the body and FAQ four or more times. */
+export function repeatedFigures(a: { body_markdown: string; faq: { q: string; a: string }[]; tldr?: string }, min = 4): { figure: string; times: number }[] {
+  const reps = new Map<string, number>();
+  for (const m of `${a.tldr ?? ""} ${a.body_markdown} ${a.faq.map((f) => `${f.q} ${f.a}`).join(" ")}`.matchAll(/\b\d+(?:\.\d+)?(?:\s?(?:to|-)\s?\d+)?\s?(?:cm|mm|ml|kg|g|l|months?|years?|weeks?|days?|hours?|minutes?|degrees|%)\b/gi)) {
+    const k = m[0].toLowerCase().replace(/\s+/g, "");
+    reps.set(k, (reps.get(k) ?? 0) + 1);
+  }
+  return [...reps].filter(([, n]) => n >= min).map(([figure, times]) => ({ figure, times }));
 }
