@@ -13,6 +13,7 @@ import { LlmError } from "../lib/pipeline/llm.server";
 import { guideKey, MAX_GUIDE_PRODUCTS } from "../lib/guide";
 import type { Angle, MerchantFacts } from "../lib/pipeline/types";
 import { FactsList, QuestionForm } from "../components/FactsUi";
+import { BackLink } from "../components/BackLink";
 
 type ActionResult = {
   intent: "angles" | "questions" | "save" | "delete" | "write" | "clear";
@@ -178,7 +179,7 @@ export default function GuidePage() {
 
   return (
     <s-page heading="Buying guide">
-      <s-link slot="breadcrumb-actions" href="/app/guide/new">Choose products</s-link>
+      <BackLink href="/app/guide/new">Choose products</BackLink>
       <s-button
         slot="primary-action"
         variant="primary"

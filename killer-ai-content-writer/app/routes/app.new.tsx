@@ -5,6 +5,7 @@ import { UsageMeter } from "../components/UsageMeter";
 import { monthlyUsage } from "../lib/usage.server";
 import { authenticate } from "../shopify.server";
 import type { LoaderFunctionArgs } from "react-router";
+import { BackLink } from "../components/BackLink";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
@@ -43,7 +44,7 @@ export default function NewArticle() {
   const { usage } = useLoaderData<typeof loader>();
   return (
     <s-page heading="What would you like to write?">
-      <s-link slot="breadcrumb-actions" href="/app">Home</s-link>
+      <BackLink href="/app">Home</BackLink>
       <s-section>
         <UsageMeter usage={usage} />
       </s-section>

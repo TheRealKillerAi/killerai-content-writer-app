@@ -9,6 +9,7 @@ import { pickedImage } from "../lib/files.server";
 import { chatJson, LlmError } from "../lib/pipeline/llm.server";
 import personaPrompt from "../lib/pipeline/prompts/persona.md?raw";
 import { useFilePicker } from "../components/useFilePicker";
+import { BackLink } from "../components/BackLink";
 
 const BLANK = { kind: "real", name: "", jobTitle: "", bio: "", profileUrl: "", photoUrl: "", photoAlt: "", voice: "" };
 type Fields = typeof BLANK;
@@ -115,7 +116,7 @@ export default function EditAuthor() {
 
   return (
     <s-page heading={id ? "Edit author" : "Add author"}>
-      <s-link slot="breadcrumb-actions" href="/app/authors">Authors</s-link>
+      <BackLink href="/app/authors">Authors</BackLink>
       <s-button slot="primary-action" variant="primary" onClick={save} {...(saveF.state !== "idle" ? { loading: true } : {})}>
         Save author
       </s-button>

@@ -16,6 +16,7 @@ import { applyLinkAdds, applyAdditions, ADD_FAQ_ID, ADD_TLDR_ID, type Addition }
 import { writeFaq, writeTldr } from "../lib/refreshAdd.server";
 import { RulesPanel } from "../components/RulesPanel";
 import { SeoBadge } from "../components/ArticleBadges";
+import { BackLink } from "../components/BackLink";
 
 const gidOf = (id: string) => `gid://shopify/Article/${id}`;
 
@@ -457,7 +458,7 @@ export default function RefreshPost() {
   if (data.missing || !post || !view) {
     return (
       <s-page heading="AI Refresh">
-        <s-link slot="breadcrumb-actions" href="/app/refresh">AI Refresh</s-link>
+        <BackLink href="/app/refresh">AI Refresh</BackLink>
         <s-section>
           <s-paragraph>We couldn't find that post. It may have been deleted.</s-paragraph>
         </s-section>
@@ -486,7 +487,7 @@ export default function RefreshPost() {
 
   return (
     <s-page heading={post.title}>
-      <s-link slot="breadcrumb-actions" href="/app/refresh">AI Refresh</s-link>
+      <BackLink href="/app/refresh">AI Refresh</BackLink>
       <s-button slot="primary-action" variant="primary" {...(totalAccepted === 0 ? { disabled: true } : {})} {...(applyF.state !== "idle" ? { loading: true } : {})}
         onClick={() => applyF.submit({ intent: "apply", accepted: acceptedList.map((c) => c.id).join(","), ignored: ignoredIds.join(","), additions: JSON.stringify(Object.values(added).filter((x) => decision[x.id]).map((x) => ({ ...x, decision: decision[x.id] }))), rewrites: JSON.stringify(Object.values(rewrites).filter((r) => decision[r.id]).map((r) => ({ ...r, decision: decision[r.id] }))), replace: JSON.stringify(Object.fromEntries(acceptedList.filter((c) => replacement[c.id]).map((c) => [c.id, replacement[c.id].path]))) }, { method: "POST" })}>
         {totalAccepted ? `Update this post in Shopify (${totalAccepted} change${totalAccepted === 1 ? "" : "s"})` : "Update this post in Shopify"}

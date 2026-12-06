@@ -3,6 +3,7 @@ import { useRouteError } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import { HELP_TOPICS } from "../lib/help";
+import { BackLink } from "../components/BackLink";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   await authenticate.admin(request);
@@ -12,7 +13,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 export default function Help() {
   return (
     <s-page heading="Help">
-      <s-link slot="breadcrumb-actions" href="/app">Home</s-link>
+      <BackLink href="/app">Home</BackLink>
       <s-section>
         <s-grid gridTemplateColumns="repeat(auto-fit, minmax(260px, 1fr))" gap="base">
           {HELP_TOPICS.map((t) => (

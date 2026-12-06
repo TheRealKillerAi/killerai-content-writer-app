@@ -4,6 +4,7 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import { HELP_TOPICS } from "../lib/help";
 import { Thumbs } from "../components/Thumbs";
+import { BackLink } from "../components/BackLink";
 
 export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   await authenticate.admin(request);
@@ -16,7 +17,7 @@ export default function HelpTopic() {
   const { topic } = useLoaderData<typeof loader>();
   return (
     <s-page heading={topic.title}>
-      <s-link slot="breadcrumb-actions" href="/app/help">Help</s-link>
+      <BackLink href="/app/help">Help</BackLink>
       <s-section>
         <s-stack direction="block" gap="base">
           {topic.blocks.map((b, i) => (

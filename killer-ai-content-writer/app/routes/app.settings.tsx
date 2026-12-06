@@ -13,6 +13,7 @@ import { MODE_LABEL, RULES, cleanRules } from "../lib/refreshRules";
 import { chatJson, LlmError } from "../lib/pipeline/llm.server";
 import { contrastRatio, tldrBoxStyle, type TldrStyle } from "../lib/tldr";
 import learnVoicePrompt from "../lib/pipeline/prompts/learn-voice.md?raw";
+import { BackLink } from "../components/BackLink";
 
 const TABS = [
   { id: "brand", label: "Brand and voice", blurb: "How your articles sound, and what you sell." },
@@ -128,7 +129,7 @@ export default function Settings() {
       onReset={() => setResetKey((k) => k + 1)}
     >
       <s-page heading="Settings">
-      <s-link slot="breadcrumb-actions" href="/app">Home</s-link>
+      <BackLink href="/app">Home</BackLink>
         <div style={{ display: "flex", gap: 24, flexWrap: "wrap", alignItems: "flex-start" }}>
           <nav aria-label="Settings sections" style={{ flex: "0 0 220px", minWidth: 180, display: "flex", flexDirection: "column", gap: 2 }}>
             {TABS.map((t) => (

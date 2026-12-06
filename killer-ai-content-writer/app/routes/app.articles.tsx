@@ -8,6 +8,7 @@ import { SeoBadge, StatusBadges } from "../components/ArticleBadges";
 import { UsageMeter } from "../components/UsageMeter";
 import { monthlyUsage } from "../lib/usage.server";
 import { firstProductId, parseGuideKey } from "../lib/guide";
+import { BackLink } from "../components/BackLink";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
@@ -32,7 +33,7 @@ export default function Articles() {
 
   return (
     <s-page heading="Your articles">
-      <s-link slot="breadcrumb-actions" href="/app">Home</s-link>
+      <BackLink href="/app">Home</BackLink>
       <s-button slot="primary-action" variant="primary" href="/app/new">Write an article</s-button>
       <s-section>
         <UsageMeter usage={usage} />

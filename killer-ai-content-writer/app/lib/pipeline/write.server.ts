@@ -265,7 +265,7 @@ export async function writeArticle(
       const masked = maskLinks(article.body_markdown);
       const before = { tldr: article.tldr, body_markdown: masked.text, faq: article.faq };
       const fixed = await call<{ tldr?: string; body_markdown?: string; faq?: { q: string; a: string }[] }>(
-        'You tighten an article that repeats the same figures. Return ONLY JSON {"tldr":"","body_markdown":"","faq":[{"q":"","a":""}]}. The figures listed under REPEATED FIGURES appear too often. Rewrite so each appears at most twice in total (tldr, body and FAQ together): keep it where it is first introduced and, if it helps the reader decide, once in the FAQ or closing section. Elsewhere delete sentences that only restate it, merge them into one sentence, or refer to it without the number ("this size", "the larger one"). Rules: add NO new fact, number, claim or word of marketing; keep every distinct fact at least once; keep all headings, their order and the closing section; keep every placeholder like ⟦PRODUCT_LINK_0⟧ exactly where it is; keep the FAQ questions (you may shorten answers that restate the body); keep the voice and Australian English.',
+        'You tighten an article that repeats the same figures. Return ONLY JSON {"tldr":"","body_markdown":"","faq":[{"q":"","a":""}]}. The figures listed under REPEATED FIGURES appear too often. Rewrite ONLY body_markdown so each listed figure appears no more than its "limit" times in the body: keep it where it is first introduced and where it decides the choice; delete sentences that only restate it, merge them into one sentence, or refer to it without the number ("this size", "the larger one"). Leave tldr and faq exactly as they are. Rules: add NO new fact, number, claim or word of marketing; keep every distinct fact at least once; keep all headings, their order and the closing section; keep every placeholder like ⟦PRODUCT_LINK_0⟧ exactly where it is; keep the FAQ questions (you may shorten answers that restate the body); keep the voice and Australian English.',
         `REPEATED FIGURES\n${JSON.stringify(tooMany)}\n\nARTICLE\n${JSON.stringify(before)}`,
         0.2,
       );
@@ -281,8 +281,8 @@ export async function writeArticle(
         mine.every((n) => old.has(n)) && // nothing new
         headsOf(trial.body_markdown) === headsOf(article.body_markdown) &&
         masked.links.every((_, i) => body.includes(mask(i))) &&
-        repeatedFigures(trial, 3).reduce((n, r) => n + r.times, 0) < repeatedFigures(article, 3).reduce((n, r) => n + r.times, 0) &&
-        wc(`${trial.tldr} ${trial.body_markdown} ${trial.faq.map((f) => `${f.q} ${f.a}`).join(" ")}`) >= Math.min(500, wc(`${article.tldr} ${article.body_markdown}`))
+        repeatedFigures(trial).reduce((n, r) => n + r.times, 0) < tooMany.reduce((n, r) => n + r.times, 0) &&
+        wc(`${trial.tldr} ${trial.body_markdown} ${trial.faq.map((f) => `${f.q} ${f.a}`).join(" ")}`) >= Math.min(500, wc(`${article.tldr} ${article.body_markdown} ${article.faq.map((f) => `${f.q} ${f.a}`).join(" ")}`))
       ) {
         article.tldr = trial.tldr;
         article.body_markdown = trial.body_markdown;

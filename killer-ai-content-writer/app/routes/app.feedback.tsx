@@ -4,6 +4,7 @@ import { useFetcher, useLoaderData, useRouteError } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import { saveFeedback, SUPPORT_EMAIL } from "../lib/feedback.server";
+import { BackLink } from "../components/BackLink";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   await authenticate.admin(request);
@@ -38,7 +39,7 @@ export default function Feedback() {
 
   return (
     <s-page heading="Send feedback">
-      <s-link slot="breadcrumb-actions" href="/app/help">Help</s-link>
+      <BackLink href="/app/help">Help</BackLink>
       <s-section>
         {sent ? (
           <s-banner tone="success" heading="Thank you">

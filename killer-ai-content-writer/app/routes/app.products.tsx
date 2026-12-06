@@ -6,6 +6,7 @@ import { monthlyUsage } from "../lib/usage.server";
 import { authenticate } from "../shopify.server";
 import { listProducts, listProductTypes } from "../lib/products.server";
 import { ProductFilters } from "../components/ProductFilters";
+import { BackLink } from "../components/BackLink";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
@@ -26,7 +27,7 @@ export default function Products() {
 
   return (
     <s-page heading="Choose a product to write about">
-      <s-link slot="breadcrumb-actions" href="/app">Home</s-link>
+      <BackLink href="/app">Home</BackLink>
       <s-section>
         <UsageMeter usage={usage} />
       </s-section>

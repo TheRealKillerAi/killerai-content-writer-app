@@ -23,6 +23,7 @@ import { renderMarkdown } from "../lib/markdown";
 import { ScoreCard } from "../components/ScoreCard";
 import { Thumbs } from "../components/Thumbs";
 import { scoreArticle } from "../lib/score";
+import { BackLink } from "../components/BackLink";
 
 export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
@@ -264,7 +265,7 @@ function ArticleReview({
 
   return (
     <s-page heading={draft.h1 || "Your article"}>
-      <s-link slot="breadcrumb-actions" href={back}>{productTitle || "Product"}</s-link>
+      <BackLink href={back}>{productTitle || "Product"}</BackLink>
       {dirty ? (
         <>
           <s-button slot="secondary-actions" onClick={() => { setDraft(r.article); setResetKey((k) => k + 1); }}>Discard changes</s-button>
@@ -772,7 +773,7 @@ export default function ArticlePage() {
   if (article.state === "writing") {
     return (
       <s-page heading="Writing your article">
-        <s-link slot="breadcrumb-actions" href={back}>{productTitle || "Product"}</s-link>
+        <BackLink href={back}>{productTitle || "Product"}</BackLink>
         <s-section>
           <s-stack direction="block" gap="base">
             <s-stack direction="inline" gap="base" alignItems="center">
@@ -792,7 +793,7 @@ export default function ArticlePage() {
   if (article.state === "failed" || !r) {
     return (
       <s-page heading="We couldn't write the article">
-        <s-link slot="breadcrumb-actions" href={back}>{productTitle || "Product"}</s-link>
+        <BackLink href={back}>{productTitle || "Product"}</BackLink>
         <s-banner tone="critical" heading="Something went wrong">{article.error ?? "Please try again."}</s-banner>
         <s-section>
           <s-button href={back}>Back to the product</s-button>

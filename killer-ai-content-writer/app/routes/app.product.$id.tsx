@@ -15,6 +15,7 @@ import { findCovered } from "../lib/keywords";
 import { LlmError } from "../lib/pipeline/llm.server";
 import type { Angle, Question } from "../lib/pipeline/types";
 import { FactsList, QuestionForm } from "../components/FactsUi";
+import { BackLink } from "../components/BackLink";
 
 const gidFor = (id: string) => `gid://shopify/Product/${id}`;
 
@@ -178,7 +179,7 @@ export default function ProductPage() {
 
   return (
     <s-page heading={f.title}>
-      <s-link slot="breadcrumb-actions" href="/app/products">Products</s-link>
+      <BackLink href="/app/products">Products</BackLink>
       <s-button
         slot="primary-action"
         variant="primary"

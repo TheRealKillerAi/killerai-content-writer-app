@@ -9,6 +9,7 @@ import { RulesPanel } from "../components/RulesPanel";
 import { listProtected, setProtected } from "../lib/refreshStore.server";
 import { cleanRules } from "../lib/refreshRules";
 import { loadSettings } from "../lib/settings.server";
+import { BackLink } from "../components/BackLink";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
@@ -41,7 +42,7 @@ export default function Refresh() {
 
   return (
     <s-page heading="AI Refresh">
-      <s-link slot="breadcrumb-actions" href="/app">Home</s-link>
+      <BackLink href="/app">Home</BackLink>
       <s-section>
         <s-stack direction="block" gap="small">
           <s-paragraph>

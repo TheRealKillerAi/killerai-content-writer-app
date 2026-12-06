@@ -3,6 +3,7 @@ import { useLoaderData, useRouteError } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import { isAdminShop, listFeedback } from "../lib/feedback.server";
+import { BackLink } from "../components/BackLink";
 
 // Owner-only: other merchants get a 404, so nobody sees another store's feedback.
 export const loader = async ({ request }: LoaderFunctionArgs) => {
@@ -28,7 +29,7 @@ export default function AdminFeedback() {
   const down = rows.filter((r) => r.rating === -1).length;
   return (
     <s-page heading="Feedback inbox">
-      <s-link slot="breadcrumb-actions" href="/app/help">Help</s-link>
+      <BackLink href="/app/help">Help</BackLink>
       <s-section>
         <s-text>
           {rows.length} items (newest first) · 👍 {up} · 👎 {down}

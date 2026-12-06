@@ -6,6 +6,7 @@ import { authenticate } from "../shopify.server";
 import { listProducts, listProductTypes } from "../lib/products.server";
 import { ProductFilters } from "../components/ProductFilters";
 import { MAX_GUIDE_PRODUCTS } from "../lib/guide";
+import { BackLink } from "../components/BackLink";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin } = await authenticate.admin(request);
@@ -36,7 +37,7 @@ export default function NewGuide() {
 
   return (
     <s-page heading="Choose products for your buying guide">
-      <s-link slot="breadcrumb-actions" href="/app/new">New article</s-link>
+      <BackLink href="/app/new">New article</BackLink>
       <s-button
         slot="primary-action"
         variant="primary"

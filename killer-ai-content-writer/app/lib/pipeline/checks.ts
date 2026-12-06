@@ -81,8 +81,8 @@ export function runChecks(a: Article) {
   if (a.faq.length && h2s.some((h) => /\b(faq|frequently asked|common questions)\b/i.test(h))) issues.push("The FAQ appears twice (once in the body and once as the FAQ list)");
   if (a.body_markdown.split(/\n{2,}/).some((blk) => /^\s*(?:[-*]|\d+\.)\s/.test(blk) && blk.trim().split("\n").filter((l) => /^\s*(?:[-*]|\d+\.)\s/.test(l)).length === 1))
     issues.push("A list has only one item: write it as a sentence or add the other items");
-  const repeated = repeatedFigures(a).map((r) => `"${r.figure}" ${r.times} times`);
-  if (repeated.length) issues.push(`The same figure is repeated too often: ${repeated.join(", ")}. State each fact once`);
+  const repeated = repeatedFigures(a).map((r) => `"${r.figure}" ${r.times} times in the article body`);
+  if (repeated.length) issues.push(`A figure is repeated more than it needs to be: ${repeated.join(", ")}`);
   if (a.faq.length < 2) issues.push(`Only ${a.faq.length} FAQ item${a.faq.length === 1 ? "" : "s"}`);
   if (LEAKS.test(all)) issues.push(`Leaked wording: "${all.match(LEAKS)![0]}"`);
   const stray = PLACEHOLDERS.find(([re]) => re.test(all));
@@ -450,12 +450,18 @@ export function dedupeProductLinks(md: string): string {
   });
 }
 
-/** Measurements, lifespans and similar figures that appear in the body and FAQ four or more times. */
-export function repeatedFigures(a: { body_markdown: string; faq: { q: string; a: string }[]; tldr?: string }, min = 4): { figure: string; times: number }[] {
+/**
+ * Figures (measurements, lifespans, percentages) repeated in the BODY more often than a reader would find natural.
+ * The summary, excerpt, FAQ and search fields are meant to repeat the key figures, so they are not counted.
+ * Longer articles are allowed more: 3 mentions up to 400 words, plus one for every further 400 words.
+ */
+export function repeatedFigures(a: { body_markdown: string }): { figure: string; times: number; limit: number }[] {
+  const body = a.body_markdown.replace(/\*This article is general information[\s\S]*$/m, "");
+  const limit = 3 + Math.floor(body.split(/\s+/).filter(Boolean).length / 400);
   const reps = new Map<string, number>();
-  for (const m of `${a.tldr ?? ""} ${a.body_markdown} ${a.faq.map((f) => `${f.q} ${f.a}`).join(" ")}`.matchAll(/\b\d+(?:\.\d+)?(?:\s?(?:to|-)\s?\d+)?\s?(?:cm|mm|ml|kg|g|l|months?|years?|weeks?|days?|hours?|minutes?|degrees|%)\b/gi)) {
+  for (const m of body.matchAll(/\b\d+(?:\.\d+)?(?:\s?(?:to|-)\s?\d+)?\s?(?:cm|mm|ml|kg|g|l|months?|years?|weeks?|days?|hours?|minutes?|degrees|%)\b/gi)) {
     const k = m[0].toLowerCase().replace(/\s+/g, "");
     reps.set(k, (reps.get(k) ?? 0) + 1);
   }
-  return [...reps].filter(([, n]) => n >= min).map(([figure, times]) => ({ figure, times }));
+  return [...reps].filter(([, n]) => n > limit).map(([figure, times]) => ({ figure, times, limit }));
 }

@@ -4,6 +4,7 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import { deleteAuthor, listAuthors } from "../lib/authors.server";
 import { loadSettings, saveSettings } from "../lib/settings.server";
+import { BackLink } from "../components/BackLink";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
@@ -33,7 +34,7 @@ export default function Authors() {
   const fetcher = useFetcher();
   return (
     <s-page heading="Authors">
-      <s-link slot="breadcrumb-actions" href="/app">Home</s-link>
+      <BackLink href="/app">Home</BackLink>
       <s-button slot="primary-action" variant="primary" href="/app/authors/new">
         Add author
       </s-button>
