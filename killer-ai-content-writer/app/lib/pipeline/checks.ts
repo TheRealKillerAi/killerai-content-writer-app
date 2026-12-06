@@ -110,6 +110,18 @@ const STOP = new Set(
   ),
 );
 
+/** Sentences that point back to where a fact came from ("is described as", "is listed for"). Found by code, so they never depend on the AI auditor. */
+export function leakedSentences(a: Article): string[] {
+  return splitSentences(a).filter((x) => LEAKS.test(x.text)).map((x) => x.text);
+}
+
+/** Last-resort wording repair when a rewrite fails: drop the "is described as" style words and keep the fact. */
+export function stripLeakWording(s: string): string {
+  return s
+    .replace(/\b(is|are) (?:listed|rated|stated|described|specified) (?:for|as)\b/gi, "$1")
+    .replace(/\bas (?:described|listed|stated|specified|noted|shown) (?:in|on|by) (?:the|our) [a-z ]{3,30}?,?\s*/gi, "");
+}
+
 export type Sentence = { id: string; text: string; where: string };
 
 export function splitSentences(a: Article): Sentence[] {

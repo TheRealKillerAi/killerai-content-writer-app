@@ -14,6 +14,8 @@ import {
   removeSections,
   repairLink,
   runChecks,
+  leakedSentences,
+  stripLeakWording,
   dropBodyFaq,
   dedupeProductLinks,
   repeatedFigures,
@@ -189,8 +191,13 @@ export async function writeArticle(
   let report = await audit(article);
   for (let round = 1; round <= 2; round++) {
     const repeats = findRepeats(article.body_markdown);
-    const problems = { unsupported: report.unsupported, risky: report.risky, leaks: report.leaks, repetition: repeats };
-    const count = report.unsupported.length + report.risky.length + report.leaks.length + repeats.length;
+    const known = new Set(report.leaks.map((l) => l.text));
+    const found = leakedSentences(article)
+      .filter((t) => !known.has(t))
+      .map((t) => ({ text: t, problem: "points back to where a fact came from; state the fact plainly" }));
+    const leaks = [...report.leaks, ...found];
+    const problems = { unsupported: report.unsupported, risky: report.risky, leaks, repetition: repeats };
+    const count = report.unsupported.length + report.risky.length + leaks.length + repeats.length;
     if (!count) break;
     await progress(`Fixing ${count} unsupported sentence${count === 1 ? "" : "s"} (round ${round})`);
     const fix = await call<{ edits?: { find?: string; replace?: string }[] }>(
@@ -204,6 +211,30 @@ export async function writeArticle(
     );
     apply(article, fix.edits || []);
     report = await audit(article);
+  }
+
+  // Source-pointing wording the fixer left behind: one targeted rewrite per sentence, then a plain wording strip. Never reaches review.
+  for (const t of leakedSentences(article).slice(0, 8)) {
+    let fixed = "";
+    try {
+      const r = await call<{ text?: string }>(
+        'You rewrite ONE sentence of a blog article so it states the fact plainly and never points back to where the fact came from (no "is described as", "is listed for", "is rated for", "as stated", "the product details say"). Return ONLY JSON {"text":""}. Keep the meaning, the voice and every number exactly; add no claim, number or benefit.',
+        t,
+        0,
+      );
+      fixed = (r?.text ?? "").trim();
+    } catch (e) {
+      console.error("Leak rewrite failed", e);
+    }
+    const nums = (x: string): string[] => x.match(/\d+(?:\.\d+)?/g) ?? [];
+    const ok = fixed && !leakedSentences({ ...article, tldr: fixed, excerpt: "", body_markdown: "", faq: [] } as Article).length && nums(fixed).every((n) => nums(t).includes(n)) && fixed.length < t.length * 1.4 + 20;
+    const next = ok ? fixed : stripLeakWording(t);
+    if (next === t) continue;
+    const swap = (x: string) => x.replace(t, next);
+    article.tldr = swap(article.tldr);
+    if (article.excerpt) article.excerpt = swap(article.excerpt);
+    article.body_markdown = swap(article.body_markdown);
+    article.faq = article.faq.map((f) => ({ q: f.q, a: swap(f.a) }));
   }
 
   await progress("Final checks");

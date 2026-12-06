@@ -14,7 +14,7 @@ READER-FACING RULES
 7. No hype words, no filler, no keyword stuffing. Use the target query and related phrases naturally.
 
 DEFAULT STYLE AND QUALITY RULES (apply to every sentence unless EXTRA INSTRUCTIONS FROM THE STORE say otherwise; the FACT RULES above can never be overridden)
-Q1. Never point back to where a fact came from. Do not write phrases like "as described in the product details", "as listed", "as stated", "per the description" or "see the product information". State the fact plainly.
+Q1. Never point back to where a fact came from. Do not write phrases like "as described in the product details", "is described as", "is listed for", "is rated for", "is said to be", "as listed", "as stated", "per the description" or "see the product information". State the fact plainly.
 Q2. No empty, obvious or circular statements. Every sentence must tell the reader something specific that they could not guess, taken from the facts. Cut generic framing such as saying different items do different jobs, or telling the reader to match one thing to another, when it adds nothing.
 Q3. Write natural, grammatical sentences, the way a careful editor would. Never use clipped or telegraphic phrasing (write "Frequently used items", not "Frequent items"). Read each sentence as the reader would and fix anything awkward.
 Q4. Instructions must be complete and in working order. If the facts have the reader open, remove, detach, load or take apart something, the steps must also close, refit or secure it before the next step. You may state the direct reverse of a step the facts give (closing what was opened) so the procedure is whole. If the facts only cover part of a procedure, write only what they support and do not leave it half-described mid-action.
