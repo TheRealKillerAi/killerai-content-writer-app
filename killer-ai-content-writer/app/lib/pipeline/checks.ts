@@ -88,7 +88,6 @@ export function runChecks(a: Article) {
   const stray = PLACEHOLDERS.find(([re]) => re.test(all));
   if (stray) issues.push(`Contains ${stray[1]}`);
   if (genericClosing(a.body_markdown)) issues.push("The closing call to action is vague: make it specific");
-  if (/\$\s?\d/.test(all)) issues.push("Mentions a price");
   return { words, h2, productLinks, issues };
 }
 
@@ -120,6 +119,13 @@ export function stripLeakWording(s: string): string {
   return s
     .replace(/\b(is|are) (?:listed|rated|stated|described|specified) (?:for|as)\b/gi, "$1")
     .replace(/\bas (?:described|listed|stated|specified|noted|shown) (?:in|on|by) (?:the|our) [a-z ]{3,30}?,?\s*/gi, "");
+}
+
+/** Sentences that state a price. Shown to the merchant with the same buttons as other flagged sentences (correct / ignore / remove). */
+export function priceSentences(a: Article): { text: string; problem: string }[] {
+  return splitSentences(a)
+    .filter((x) => /\$\s?\d/.test(x.text))
+    .map((x) => ({ text: x.text, problem: "contains a price, which may change. Keep it only if it will stay the same (a gift card value, for example)" }));
 }
 
 export type Sentence = { id: string; text: string; where: string };

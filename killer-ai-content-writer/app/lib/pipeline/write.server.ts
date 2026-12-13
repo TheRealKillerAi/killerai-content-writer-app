@@ -15,6 +15,7 @@ import {
   repairLink,
   runChecks,
   leakedSentences,
+  priceSentences,
   stripLeakWording,
   dropBodyFaq,
   dedupeProductLinks,
@@ -334,6 +335,7 @@ export async function writeArticle(
     ...report.risky,
     ...report.leaks,
     ...findRepeats(article.body_markdown),
+    ...priceSentences(article),
   ];
   const status = remaining.length === 0 && checks.issues.length === 0 ? "READY FOR MERCHANT APPROVAL" : "NEEDS REVIEW";
   return { article, status, words: checks.words, issues: checks.issues, remaining, tokens };

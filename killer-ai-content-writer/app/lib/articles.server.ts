@@ -8,7 +8,7 @@ import { loadLinkTargets } from "./links.server";
 import type { Admin } from "./products.server";
 import type { AppSettings } from "./settings";
 import type { Covered } from "./keywords";
-import { articleText, cleanStructure, findRepeats, removeRepeats, removeSentence, runChecks } from "./pipeline/checks";
+import { articleText, cleanStructure, findRepeats, removeRepeats, removeSentence, runChecks, priceSentences } from "./pipeline/checks";
 import type { Angle, Article, ArticleResult, AuditProblem, ReviewedSentence, SentInfo, MerchantFacts, ProductFacts } from "./pipeline/types";
 
 /** A sentence in lower case without punctuation, so the same sentence is recognised in a later article. */
@@ -108,8 +108,20 @@ export async function getArticle(shop: string, id: string) {
     stage: row.stage,
     error: row.error,
     angle: JSON.parse(row.angle) as Angle,
-    result: row.result ? (JSON.parse(row.result) as ArticleResult) : null,
+    result: row.result ? await upgradePriceIssue(row.id, JSON.parse(row.result) as ArticleResult) : null,
   };
+}
+
+/** Older articles carried a plain "Mentions a price" note with no buttons; turn it into the flagged sentences that do have them. */
+async function upgradePriceIssue(id: string, r: ArticleResult): Promise<ArticleResult> {
+  if (!r.issues?.includes("Mentions a price")) return r;
+  const issues = r.issues.filter((i) => i !== "Mentions a price");
+  const remaining = [...r.remaining];
+  for (const p of priceSentences(r.article))
+    if (!remaining.some((x) => x.text === p.text) && !(r.reviewed ?? []).some((v) => reviewKey(v.text) === reviewKey(p.text))) remaining.push(p);
+  const next: ArticleResult = { ...r, issues, remaining, status: statusOf(remaining, issues) };
+  await db.article.update({ where: { id }, data: { result: JSON.stringify(next) } });
+  return next;
 }
 
 /** Saves the merchant's edits and re-runs the deterministic checks. Edits themselves are not AI fact-checked. */
@@ -126,6 +138,8 @@ export async function saveEdits(shop: string, id: string, article: Article) {
     ),
     ...findRepeats(article.body_markdown).filter((p) => !(prev.reviewed ?? []).some((r) => reviewKey(r.text) === reviewKey(p.text))),
   ];
+  for (const p of priceSentences(article))
+    if (!remaining.some((x) => x.text === p.text) && !(prev.reviewed ?? []).some((r) => reviewKey(r.text) === reviewKey(p.text))) remaining.push(p);
   const next: ArticleResult = {
     ...prev,
     article,
