@@ -421,6 +421,8 @@ export default function RefreshPost() {
   const [rewrites, setRewrites] = useState<Record<string, Proposal>>({});
   const [confirmRestore, setConfirmRestore] = useState<string | null>(null);
   const [postPick, setPostPick] = useState<string | null>(null);
+  // When the same missing link appears several times, choose whether a decision covers one link or all of them (keyed by the link address).
+  const [onlyThis, setOnlyThis] = useState<Record<string, boolean>>({});
 
   // Everything below needs the post; the hooks above must run first.
   const post = data.missing ? null : data.post;
@@ -447,6 +449,7 @@ export default function RefreshPost() {
     if (applyF.data?.intent === "apply" && applyF.data.ok) {
       setDecision({});
       setReplacement({});
+      setOnlyThis({});
       setRewrites({});
       setAdded({});
     }
@@ -471,18 +474,35 @@ export default function RefreshPost() {
   const adminUrl = `https://admin.shopify.com/store/${data.store}/content/articles/${post.id.split("/").pop()}`;
   const ignoredIds = changes.filter((c) => decision[c.id] === "ignored").map((c) => c.id);
   const undecided = changes.filter((c) => !decision[c.id]).length;
+  // Links to the same address that are being removed or replaced: one decision can cover all of them.
+  const sameLinks = (id: string): string[] => {
+    const c = changes.find((x) => x.id === id);
+    if (!c || c.kind !== "remove_link") return [id];
+    return onlyThis[c.href] ? [id] : changes.filter((x) => x.kind === "remove_link" && x.href === c.href).map((x) => x.id);
+  };
+  const setMany = (ids: string[], v: { path: string; label: string } | null) =>
+    setReplacement((p) => {
+      const n = { ...p };
+      for (const i of ids) {
+        if (v) n[i] = v;
+        else delete n[i];
+      }
+      return n;
+    });
   const pick = async (id: string, type: "product" | "collection") => {
     const api = (window as unknown as { shopify?: { resourcePicker?: (o: { type: string; multiple: boolean; action: string }) => Promise<{ selection: { handle?: string; title?: string }[] } | undefined> } }).shopify;
     const res = await api?.resourcePicker?.({ type, multiple: false, action: "select" });
     const item = res?.selection?.[0];
     if (!item?.handle) return;
-    setReplacement((p) => ({ ...p, [id]: { path: `/${type === "product" ? "products" : "collections"}/${item.handle}`, label: item.title ?? item.handle! } }));
-    set([id], "accepted");
+    const ids = sameLinks(id);
+    setMany(ids, { path: `/${type === "product" ? "products" : "collections"}/${item.handle}`, label: item.title ?? item.handle! });
+    set(ids, "accepted");
   };
   const chooseReplacement = (id: string, path: string, label: string) => {
-    setReplacement((p) => ({ ...p, [id]: { path, label } }));
+    const ids = sameLinks(id);
+    setMany(ids, { path, label });
     setPostPick(null);
-    set([id], "accepted");
+    set(ids, "accepted");
   };
 
   return (
@@ -579,7 +599,7 @@ export default function RefreshPost() {
                     {c.kind === "add_link" ? (
                       <s-text color="subdued">{c.detail} We would link these words to {wasPointingAt(c.href)}.</s-text>
                     ) : (
-                      <s-text color="subdued">{c.detail} This link pointed to {wasPointingAt(c.href)}. We would take the link off these words and keep the words.</s-text>
+                      <s-text color="subdued">{c.detail} This link pointed to {wasPointingAt(c.href)}. Choose "Remove link" to take the link off these words and keep the words, or replace it with another page.</s-text>
                     )}
                     <div style={{ background: "rgba(200,40,40,0.07)", borderRadius: 6, padding: "8px 10px" }}>
                       <s-text color="subdued">Before</s-text>
@@ -598,11 +618,37 @@ export default function RefreshPost() {
                       </div>
                       {replacement[c.id] ? <s-text color="subdued">Now links to {replacement[c.id].label}</s-text> : null}
                     </div>
+                    {c.kind === "remove_link" && changes.filter((x) => x.kind === "remove_link" && x.href === c.href).length > 1 ? (
+                      <s-stack direction="inline" gap="small">
+                        <s-text color="subdued">
+                          This same link appears {changes.filter((x) => x.kind === "remove_link" && x.href === c.href).length} times in this post. Your choice below applies to:
+                        </s-text>
+                        <s-button variant={onlyThis[c.href] ? "tertiary" : "primary"} onClick={() => setOnlyThis((p) => ({ ...p, [c.href]: false }))}>
+                          All {changes.filter((x) => x.kind === "remove_link" && x.href === c.href).length}
+                        </s-button>
+                        <s-button variant={onlyThis[c.href] ? "primary" : "tertiary"} onClick={() => setOnlyThis((p) => ({ ...p, [c.href]: true }))}>
+                          Only this one
+                        </s-button>
+                      </s-stack>
+                    ) : null}
                     <s-stack direction="inline" gap="small">
-                      <s-button {...(d === "accepted" ? { variant: "primary" } : {})} onClick={() => set([c.id], "accepted")}>
-                        {d === "accepted" ? "Accepted" : "Accept"}
-                      </s-button>
-                      <s-button variant="tertiary" onClick={() => set([c.id], "ignored")}>
+                      {c.kind === "remove_link" ? (
+                        <s-button
+                          {...(d === "accepted" && !replacement[c.id] ? { variant: "primary" } : {})}
+                          onClick={() => {
+                            const ids = sameLinks(c.id);
+                            setMany(ids, null);
+                            set(ids, "accepted");
+                          }}
+                        >
+                          {d === "accepted" && !replacement[c.id] ? "Link will be removed" : "Remove link"}
+                        </s-button>
+                      ) : (
+                        <s-button {...(d === "accepted" ? { variant: "primary" } : {})} onClick={() => set([c.id], "accepted")}>
+                          {d === "accepted" ? "Accepted" : "Accept"}
+                        </s-button>
+                      )}
+                      <s-button variant="tertiary" onClick={() => set(c.kind === "remove_link" ? sameLinks(c.id) : [c.id], "ignored")}>
                         {d === "ignored" ? "Ignored" : "Ignore"}
                       </s-button>
                       {c.kind === "remove_link" ? (
@@ -613,7 +659,7 @@ export default function RefreshPost() {
                         </>
                       ) : null}
                       {replacement[c.id] ? (
-                        <s-button variant="tertiary" onClick={() => setReplacement((p) => Object.fromEntries(Object.entries(p).filter(([k]) => k !== c.id)))}>Just remove the link</s-button>
+                        <s-button variant="tertiary" onClick={() => setMany(sameLinks(c.id), null)}>Just remove the link</s-button>
                       ) : null}
                     </s-stack>
                     {postPick === c.id ? (
