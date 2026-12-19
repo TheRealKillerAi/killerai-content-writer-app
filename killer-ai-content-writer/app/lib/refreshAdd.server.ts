@@ -2,6 +2,7 @@
 // The AI must quote the post for every answer and code checks the quote is really there; any figure in the result must already be in the post.
 import { chatJson, LlmError } from "./pipeline/llm.server";
 import type { AppSettings } from "./settings";
+import { FIELD_LABEL, FIELD_LIMITS, type FieldName } from "./refreshAdd";
 
 const strip = (h: string) => h.replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ").replace(/<\/(p|h[1-6]|li|div)>/gi, "\n").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/[ \t]+/g, " ").replace(/\n\s*/g, "\n").trim();
 const flat = (t: string) => t.toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
@@ -73,6 +74,39 @@ export async function writeFaq(title: string, bodyHtml: string, settings: AppSet
     return { ok: true, items };
   } catch (e) {
     console.error("faq failed", e);
+    return { ok: false, message: e instanceof LlmError ? e.message : "Something went wrong. Please try again." };
+  }
+}
+
+const FIELD_RULE: Record<FieldName, string> = {
+  summary: "an excerpt for the blog listing page: 1 or 2 plain sentences that make a reader want to open the post",
+  title_tag: "a search engine page title",
+  description_tag: "a search engine description (meta description): one or two sentences that say what the post covers and why it is worth reading",
+};
+
+/** Writes one listing or search field from the post's own text. Code checks the length and that no figure is invented. */
+export async function writeField(field: FieldName, title: string, bodyHtml: string, settings: AppSettings): Promise<{ ok: true; text: string } | { ok: false; message: string }> {
+  const text = strip(bodyHtml);
+  const [min, max] = FIELD_LIMITS[field];
+  // A title that already fits the search-title length is used as it is.
+  if (field === "title_tag" && title.trim().length >= min && title.trim().length <= max) return { ok: true, text: title.trim() };
+  try {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const r = await chatJson<{ text?: string }>(
+        `You write ${FIELD_RULE[field]} for an existing blog post. It must be between ${min} and ${max} characters long, counting spaces.\n${RULES_COMMON}\n- Do not use quotation marks or the store's name.${field === "title_tag" ? "\n- Keep the main words of the post's own title." : ""}\n${guard(settings)}\nReturn ONLY JSON: {"text":"..."}`,
+        `TITLE: ${title}\n\nPOST\n${text.slice(0, 9000)}${attempt ? `\n\nYour last attempt was the wrong length. It must be ${min} to ${max} characters.` : ""}`,
+        { temperature: 0.2 },
+      );
+      const out = String(r.json.text ?? "").replace(/\s+/g, " ").replace(/^["'“]|["'”]$/g, "").trim();
+      if (!out || out.length < min || out.length > max) continue;
+      if (SELF_REF.test(out)) continue;
+      const allowed = new Set(numbersIn(text + " " + title));
+      if (numbersIn(out).some((x) => !allowed.has(x))) continue;
+      return { ok: true, text: out };
+    }
+    return { ok: false, message: `We couldn't write a ${FIELD_LABEL[field].toLowerCase()} that passed our checks. Please try again.` };
+  } catch (e) {
+    console.error("field failed", e);
     return { ok: false, message: e instanceof LlmError ? e.message : "Something went wrong. Please try again." };
   }
 }

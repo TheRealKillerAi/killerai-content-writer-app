@@ -14,7 +14,14 @@ const hash = (t: string) => {
 
 export type Addition =
   | { id: string; kind: "tldr"; text: string }
-  | { id: string; kind: "faq"; items: { q: string; a: string }[] };
+  | { id: string; kind: "faq"; items: { q: string; a: string }[] }
+  | { id: string; kind: "field"; field: FieldName; text: string };
+
+/** Listing and search fields AI Refresh can fill in or tidy: the blog excerpt and the two search-engine fields. */
+export type FieldName = "summary" | "title_tag" | "description_tag";
+export const FIELD_IDS: Record<FieldName, string> = { summary: "add-field-summary", title_tag: "add-field-title", description_tag: "add-field-description" };
+export const FIELD_LIMITS: Record<FieldName, [number, number]> = { summary: [60, 220], title_tag: [30, 60], description_tag: [70, 160] };
+export const FIELD_LABEL: Record<FieldName, string> = { summary: "Excerpt for the blog listing", title_tag: "Search title", description_tag: "Search description" };
 
 export const ADD_TLDR_ID = "add-tldr";
 export const ADD_FAQ_ID = "add-faq";
@@ -86,6 +93,7 @@ export const faqHtml = (items: { q: string; a: string }[]) => `<h2>Frequently as
 export function applyAdditions(html: string, adds: Addition[], style: TldrStyle): string {
   let out = html;
   for (const a of adds) {
+    if (a.kind === "field") continue;
     if (a.kind === "tldr") out = tldrHtml(a.text, style) + "\n" + out;
     else {
       const box = out.search(/<div style="display:flex;gap:16px;align-items:flex-start;margin-top:32px/);

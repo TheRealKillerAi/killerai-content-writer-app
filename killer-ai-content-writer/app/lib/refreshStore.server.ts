@@ -4,7 +4,7 @@ import { gql, type Admin } from "./products.server";
 import { buildContext, loadPost, proposeAdds } from "./refresh.server";
 import { applyChanges, applyRewrites, proposeChanges, safeStorePath } from "./refreshChanges";
 import { hasFaq, hasTldr, scoreExisting } from "./refresh";
-import { applyAdditions, applyLinkAdds } from "./refreshAdd";
+import { applyAdditions, applyLinkAdds, FIELD_LABEL, FIELD_LIMITS, type FieldName } from "./refreshAdd";
 import { UNDO_DAYS } from "./refreshRules";
 
 
@@ -13,16 +13,24 @@ const UPDATE_BODY = `#graphql
     articleUpdate(id: $id, article: $article) { article { id body } userErrors { field message } }
   }`;
 
-async function writeBody(admin: Admin, gid: string, body: string): Promise<{ ok: true; body: string } | { ok: false; error: string }> {
-  // Only the body is sent: the handle (URL), published date, author, image and search fields are never touched.
-  const d = await gql<{ articleUpdate: { article: { body: string } | null; userErrors: { message: string }[] } }>(admin, UPDATE_BODY, { id: gid, article: { body } });
+async function writeBody(admin: Admin, gid: string, body: string, fields: { field: FieldName; text: string }[] = []): Promise<{ ok: true; body: string } | { ok: false; error: string }> {
+  // The body is sent, plus only the listing or search fields the merchant accepted. The handle (URL), published date, author and image are never touched.
+  const article: Record<string, unknown> = { body };
+  const metafields = fields.filter((f) => f.field !== "summary" && f.text).map((f) => ({ namespace: "global", key: f.field, type: "single_line_text_field", value: f.text }));
+  const sum = fields.find((f) => f.field === "summary");
+  // A summary being put back after an undo is already HTML; a newly written one is plain text.
+  if (sum) article.summary = /^\s*<|^$/.test(sum.text) ? sum.text : `<p>${sum.text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</p>`;
+  if (metafields.length) article.metafields = metafields;
+  const d = await gql<{ articleUpdate: { article: { body: string } | null; userErrors: { message: string }[] } }>(admin, UPDATE_BODY, { id: gid, article });
   const errs = d.articleUpdate.userErrors;
   if (errs.length || !d.articleUpdate.article) return { ok: false, error: errs.map((e) => e.message).join("; ") || "Shopify did not accept the update." };
   return { ok: true, body: d.articleUpdate.article.body };
 }
 
 export type RewriteIn = { id: string; before: string; after: string; decision: "accepted" | "ignored"; detail: string; rule?: "old_year" | "product_fact" };
-export type AdditionIn = ({ id: string; kind: "tldr"; text: string } | { id: string; kind: "faq"; items: { q: string; a: string }[] }) & { decision: "accepted" | "ignored"; detail: string };
+export type AdditionIn = ({ id: string; kind: "tldr"; text: string } | { id: string; kind: "faq"; items: { q: string; a: string }[] } | { id: string; kind: "field"; field: FieldName; text: string }) & { decision: "accepted" | "ignored"; detail: string };
+
+const notField = (x: AdditionIn): x is Exclude<AdditionIn, { kind: "field" }> => x.kind !== "field";
 
 export type ApplyResult = { ok: true; applied: number; runId: string; skipped: number } | { ok: false; error: string };
 
@@ -62,29 +70,38 @@ export async function applyRefresh(
   const adds = take.filter((c) => c.kind === "add_link");
   const rwTake = rewrites.filter((r) => r.decision === "accepted");
   // A summary or FAQ is only added if the post still lacks one.
+  const fieldTake = additions
+    .filter((x): x is Extract<AdditionIn, { kind: "field" }> => x.kind === "field" && x.decision === "accepted")
+    .filter((x) => {
+      const [min, max] = FIELD_LIMITS[x.field] ?? [0, 0];
+      const t = clean(x.text, 400);
+      return !!max && t.length >= min && t.length <= max && !t.includes("<");
+    })
+    .map((x) => ({ id: x.id, field: x.field, text: clean(x.text, FIELD_LIMITS[x.field][1]) }));
   const addTake = additions
     .filter((x) => x.decision === "accepted")
+    .filter(notField)
     .filter((x) => (x.kind === "tldr" ? !hasTldr(post.body) && ctx.rules?.add_tldr !== "off" : !hasFaq(post.body) && ctx.rules?.add_faq !== "off"))
     .map((x) => (x.kind === "tldr" ? ({ id: x.id, kind: "tldr", text: clean(x.text, 600) } as const) : ({ id: x.id, kind: "faq", items: x.items.slice(0, 5).map((f) => ({ q: clean(f.q, 200), a: clean(f.a, 600) })).filter((f) => f.q && f.a) } as const)))
     .filter((x) => (x.kind === "tldr" ? !!x.text : x.items.length >= 2));
-  if (!take.length && !rwTake.length && !addTake.length) return { ok: false, error: "None of the accepted changes apply to this post any more. Reload the page to see what is left." };
+  if (!take.length && !rwTake.length && !addTake.length && !fieldTake.length) return { ok: false, error: "None of the accepted changes apply to this post any more. Reload the page to see what is left." };
 
   const newOf = (id: string) => (replace[id] ? safeStorePath(replace[id]) ?? undefined : undefined);
   const next = applyChanges(post.body, removes.map((c) => ({ index: c.index, href: c.href, newHref: newOf(c.id) })));
   const addedLinks = applyLinkAdds(next.html, adds.map((c) => ({ index: c.index, link: c.link, href: c.href })));
   const rw = applyRewrites(addedLinks.html, rwTake);
   let html = applyAdditions(rw.html, addTake, settings);
-  const count = next.applied.length + addedLinks.applied.length + rw.applied.length + addTake.length;
-  if (!count || html === post.body) return { ok: false, error: "The post has changed since you opened this page. Reload to see what is left." };
+  const count = next.applied.length + addedLinks.applied.length + rw.applied.length + addTake.length + fieldTake.length;
+  if (!count || (html === post.body && !fieldTake.length)) return { ok: false, error: "The post has changed since you opened this page. Reload to see what is left." };
   if (settings.refreshLastUpdated) {
     const line = `<p data-ai-refresh="last-updated"><em>Last updated: ${await todayInStore(admin)}</em></p>\n`;
     html = LAST_UPDATED.test(html) ? html.replace(LAST_UPDATED, line) : line + html;
   }
 
   const before = scoreExisting(post, ctx.hosts);
-  const saved = await writeBody(admin, gid, html);
+  const saved = await writeBody(admin, gid, html, fieldTake);
   if (!saved.ok) return { ok: false, error: saved.error };
-  const after = scoreExisting({ ...post, body: saved.body }, ctx.hosts);
+  const after = scoreExisting({ ...post, body: saved.body, ...(fieldTake.find((f) => f.field === "summary") ? { summary: fieldTake.find((f) => f.field === "summary")!.text } : {}), ...(fieldTake.find((f) => f.field === "title_tag") ? { titleTag: fieldTake.find((f) => f.field === "title_tag")!.text } : {}), ...(fieldTake.find((f) => f.field === "description_tag") ? { metaDescription: fieldTake.find((f) => f.field === "description_tag")!.text } : {}) }, ctx.hosts);
 
   const doneRemoves = removes.filter((c) => next.applied.includes(c.index));
   const doneAdds = adds.filter((c) => addedLinks.applied.includes(c.index));
@@ -122,7 +139,18 @@ export async function applyRefresh(
           ...rewrites
             .filter((r) => (r.decision === "accepted" ? rw.applied.includes(r.id) : true))
             .map((r) => ({ shop, articleId: gid, rule: r.rule === "product_fact" ? "product_fact" : "old_year", kind: "rewrite_sentence", before: r.before.slice(0, 1500), after: r.after.slice(0, 1500), detail: r.detail.slice(0, 3000), decision: r.decision })),
+          ...fieldTake.map((f) => ({
+            shop,
+            articleId: gid,
+            rule: "add_tldr",
+            kind: "set_field",
+            before: clean(f.field === "summary" ? post.summary : f.field === "title_tag" ? post.titleTag : post.metaDescription, 1500),
+            after: f.text,
+            detail: f.field,
+            decision: "accepted",
+          })),
           ...additions
+            .filter(notField)
             .filter((x) => (x.decision === "accepted" ? addTake.some((t) => t.id === x.id) : true))
             .map((x) => ({
               shop,
@@ -155,8 +183,15 @@ export async function undoRefresh(admin: Admin, shop: string, runId: string, for
   if (post.body !== run.bodyAfter && !force) {
     return { ok: false, error: "This post has been edited since the update. Choose 'Restore backup' and confirm to put the older version back anyway." };
   }
-  const saved = await writeBody(admin, run.articleId, run.bodyBefore!);
+  // Listing and search fields set by this update go back to what they were.
+  const set = await db.refreshChange.findMany({ where: { runId: run.id, kind: "set_field" } });
+  const back = set.filter((c) => c.detail === "summary" || c.detail === "title_tag" || c.detail === "description_tag");
+  const restore = back.filter((c) => c.before.trim() || c.detail === "summary").map((c) => ({ field: c.detail as FieldName, text: c.before }));
+  const saved = await writeBody(admin, run.articleId, run.bodyBefore!, restore);
   if (!saved.ok) return { ok: false, error: saved.error };
+  for (const c of back.filter((x) => !x.before.trim() && x.detail !== "summary")) {
+    await gql(admin, `#graphql\n    mutation RefreshUnset($m: [MetafieldIdentifierInput!]!) { metafieldsDelete(metafields: $m) { userErrors { message } } }`, { m: [{ ownerId: run.articleId, namespace: "global", key: c.detail }] }).catch(() => null);
+  }
   await db.refreshRun.update({ where: { id: run.id }, data: { undoneAt: new Date() } });
   return { ok: true };
 }

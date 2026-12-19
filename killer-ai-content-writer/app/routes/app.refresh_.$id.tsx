@@ -12,8 +12,8 @@ import { UNDO_DAYS } from "../lib/refreshRules";
 import { proposeChanges, applyChanges, applyRewrites, type Note } from "../lib/refreshChanges";
 import { checkProductFacts, linkedProductHandles, type FactFix } from "../lib/refreshFacts.server";
 import { ageLabel, hasFaq, hasTldr, scoreExisting } from "../lib/refresh";
-import { applyLinkAdds, applyAdditions, ADD_FAQ_ID, ADD_TLDR_ID, type Addition } from "../lib/refreshAdd";
-import { writeFaq, writeTldr } from "../lib/refreshAdd.server";
+import { applyLinkAdds, applyAdditions, ADD_FAQ_ID, ADD_TLDR_ID, FIELD_IDS, FIELD_LABEL, FIELD_LIMITS, type Addition, type FieldName } from "../lib/refreshAdd";
+import { writeFaq, writeField, writeTldr } from "../lib/refreshAdd.server";
 import { RulesPanel } from "../components/RulesPanel";
 import { SeoBadge } from "../components/ArticleBadges";
 import { BackLink } from "../components/BackLink";
@@ -39,6 +39,11 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
     skippedChecks,
     searchOn: searchConfigured(),
     linkedProducts: ctx.rules!.product_fact === "off" ? 0 : linkedProductHandles(post.body).length,
+    fields: {
+      summary: { needed: !post.summary.replace(/<[^>]+>/g, "").trim(), current: post.summary.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() },
+      title_tag: { needed: (post.titleTag || post.title).trim().length < FIELD_LIMITS.title_tag[0] || (post.titleTag || post.title).trim().length > FIELD_LIMITS.title_tag[1], current: post.titleTag || post.title },
+      description_tag: { needed: post.metaDescription.trim().length < FIELD_LIMITS.description_tag[0] || post.metaDescription.trim().length > FIELD_LIMITS.description_tag[1], current: post.metaDescription },
+    },
     needs: { tldr: !hasTldr(post.body) && ctx.rules!.add_tldr !== "off", faq: !hasFaq(post.body) && ctx.rules!.add_faq !== "off" },
     tldrStyle: {
       tldrEnabled: true, tldrLabel: settings.tldrLabel, tldrBg: settings.tldrBg, tldrText: settings.tldrText,
@@ -52,7 +57,7 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   };
 };
 
-type ActionResult = { intent: string; ok: boolean; message: string; fixes?: FactFix[]; products?: string[]; checked?: number; check?: FactCheck; sentence?: string; tldr?: string; faq?: { q: string; a: string }[] };
+type ActionResult = { intent: string; ok: boolean; message: string; fixes?: FactFix[]; products?: string[]; checked?: number; check?: FactCheck; sentence?: string; text?: string; tldr?: string; faq?: { q: string; a: string }[] };
 
 export const action = async ({ request, params }: ActionFunctionArgs): Promise<ActionResult> => {
   const { admin, session } = await authenticate.admin(request);
@@ -74,9 +79,9 @@ export const action = async ({ request, params }: ActionFunctionArgs): Promise<A
         const raw = JSON.parse(String(form.get("additions") ?? "[]"));
         if (Array.isArray(raw))
           additions = raw
-            .filter((x) => x && (x.decision === "accepted" || x.decision === "ignored") && ((x.kind === "tldr" && typeof x.text === "string") || (x.kind === "faq" && Array.isArray(x.items))))
-            .slice(0, 2)
-            .map((x) => (x.kind === "tldr" ? { id: ADD_TLDR_ID, kind: "tldr", text: x.text, decision: x.decision, detail: String(x.detail ?? "") } : { id: ADD_FAQ_ID, kind: "faq", items: x.items.map((f: { q: unknown; a: unknown }) => ({ q: String(f.q), a: String(f.a) })), decision: x.decision, detail: String(x.detail ?? "") }));
+            .filter((x) => x && (x.decision === "accepted" || x.decision === "ignored") && ((x.kind === "tldr" && typeof x.text === "string") || (x.kind === "faq" && Array.isArray(x.items)) || (x.kind === "field" && typeof x.text === "string" && x.field in FIELD_IDS)))
+            .slice(0, 5)
+            .map((x) => (x.kind === "field" ? { id: String(x.id), kind: "field", field: x.field as FieldName, text: x.text, decision: x.decision, detail: String(x.detail ?? "") } : x.kind === "tldr" ? { id: ADD_TLDR_ID, kind: "tldr", text: x.text, decision: x.decision, detail: String(x.detail ?? "") } : { id: ADD_FAQ_ID, kind: "faq", items: x.items.map((f: { q: unknown; a: unknown }) => ({ q: String(f.q), a: String(f.a) })), decision: x.decision, detail: String(x.detail ?? "") }));
       } catch {
         /* no additions */
       }
@@ -105,6 +110,14 @@ export const action = async ({ request, params }: ActionFunctionArgs): Promise<A
       }
       const r = await writeFaq(post.title, post.body, settings);
       return r.ok ? { intent, ok: true, message: "", faq: r.items } : { intent, ok: false, message: r.message };
+    }
+    if (intent === "field") {
+      const field = String(form.get("field")) as FieldName;
+      if (!(field in FIELD_IDS)) return { intent, ok: false, message: "Unknown field." };
+      const post = await loadPost(admin, gid);
+      if (!post) return { intent, ok: false, message: "We couldn't find this post." };
+      const r = await writeField(field, post.title, post.body, await loadSettings(session.shop));
+      return r.ok ? { intent, ok: true, message: "", sentence: field, text: r.text } : { intent, ok: false, message: r.message };
     }
     if (intent === "productfacts") {
       const post = await loadPost(admin, gid);
@@ -358,7 +371,8 @@ function SentenceCheck({
 }
 
 /** Write a TL;DR or an FAQ for the post, then accept or ignore it. */
-function AddBlock({ kind, added, decision, onAdd, onDecide }: { kind: "tldr" | "faq"; added?: Addition & { detail: string }; decision?: "accepted" | "ignored"; onAdd: (a: Addition & { detail: string }) => void; onDecide: (id: string, d: "accepted" | "ignored") => void }) {
+type TextAdd = Exclude<Addition, { kind: "field" }> & { detail: string };
+function AddBlock({ kind, added, decision, onAdd, onDecide }: { kind: "tldr" | "faq"; added?: Addition & { detail: string }; decision?: "accepted" | "ignored"; onAdd: (a: TextAdd) => void; onDecide: (id: string, d: "accepted" | "ignored") => void }) {
   const f = useFetcher<ActionResult>();
   const id = kind === "tldr" ? ADD_TLDR_ID : ADD_FAQ_ID;
   const tldr = f.data?.tldr;
@@ -387,7 +401,7 @@ function AddBlock({ kind, added, decision, onAdd, onDecide }: { kind: "tldr" | "
           <s-stack direction="block" gap="small">
             <div style={{ background: "rgba(30,140,60,0.08)", borderRadius: 6, padding: "8px 10px" }}>
               <s-text color="subdued">{kind === "tldr" ? "Added at the top" : "Added at the end"}</s-text>
-              {added.kind === "tldr" ? (
+              {added.kind === "field" ? null : added.kind === "tldr" ? (
                 <div>
                   <strong>TL;DR:</strong> {added.text}
                 </div>
@@ -399,6 +413,45 @@ function AddBlock({ kind, added, decision, onAdd, onDecide }: { kind: "tldr" | "
                   </div>
                 ))
               )}
+            </div>
+            <s-stack direction="inline" gap="small">
+              <s-button {...(decision === "accepted" ? { variant: "primary" } : {})} onClick={() => onDecide(id, "accepted")}>{decision === "accepted" ? "Accepted" : "Accept"}</s-button>
+              <s-button variant="tertiary" onClick={() => onDecide(id, "ignored")}>{decision === "ignored" ? "Ignored" : "Ignore"}</s-button>
+            </s-stack>
+          </s-stack>
+        </div>
+      ) : null}
+    </s-stack>
+  );
+}
+
+function FieldBlock({ field, current, added, decision, onAdd, onDecide }: { field: FieldName; current: string; added?: Addition & { detail: string }; decision?: "accepted" | "ignored"; onAdd: (a: Addition & { detail: string }) => void; onDecide: (id: string, d: "accepted" | "ignored") => void }) {
+  const f = useFetcher<ActionResult>();
+  const id = FIELD_IDS[field];
+  const text = f.data?.ok && f.data.sentence === field ? f.data.text : undefined;
+  const [min, max] = FIELD_LIMITS[field];
+  useEffect(() => {
+    if (text) onAdd({ id, kind: "field", field, text, detail: "Written from the post's own text" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text]);
+  return (
+    <s-stack direction="block" gap="small">
+      <div>
+        <strong>{FIELD_LABEL[field]}</strong>
+        <div style={{ opacity: 0.7 }}>{current ? `Now: ${current.slice(0, 200)} (${current.length} characters, aim for ${min} to ${max})` : "Not set"}</div>
+      </div>
+      <s-stack direction="inline" gap="small">
+        <s-button {...(f.state !== "idle" ? { loading: true } : {})} onClick={() => f.submit({ intent: "field", field }, { method: "POST" })}>
+          {added ? "Write it again" : `Write a ${FIELD_LABEL[field].toLowerCase()}`}
+        </s-button>
+      </s-stack>
+      {f.data && !f.data.ok ? <s-text tone="critical">{f.data.message}</s-text> : null}
+      {added && added.kind === "field" ? (
+        <div style={{ border: "1px solid rgba(0,0,0,0.12)", borderRadius: 10, padding: 12 }}>
+          <s-stack direction="block" gap="small">
+            <div style={{ background: "rgba(30,140,60,0.08)", borderRadius: 6, padding: "8px 10px" }}>
+              <s-text color="subdued">New {FIELD_LABEL[field].toLowerCase()} ({added.text.length} characters)</s-text>
+              <div>{added.text}</div>
             </div>
             <s-stack direction="inline" gap="small">
               <s-button {...(decision === "accepted" ? { variant: "primary" } : {})} onClick={() => onDecide(id, "accepted")}>{decision === "accepted" ? "Accepted" : "Accept"}</s-button>
@@ -441,7 +494,13 @@ export default function RefreshPost() {
     const linked = applyLinkAdds(next.html, adds.map((c) => ({ index: c.index, link: c.link, href: c.href })));
     const rw = applyRewrites(linked.html, acceptedRewrites);
     const full = applyAdditions(rw.html, acceptedAdds, data.tldrStyle);
-    return { before: scoreExisting(post, hosts), after: scoreExisting({ ...post, body: full }, hosts) };
+    const fv = (f: FieldName) => acceptedAdds.find((x) => x.kind === "field" && x.field === f);
+    const over = {
+      ...(fv("summary") && fv("summary")!.kind === "field" ? { summary: (fv("summary") as { text: string }).text } : {}),
+      ...(fv("title_tag") ? { titleTag: (fv("title_tag") as { text: string }).text } : {}),
+      ...(fv("description_tag") ? { metaDescription: (fv("description_tag") as { text: string }).text } : {}),
+    };
+    return { before: scoreExisting(post, hosts), after: scoreExisting({ ...post, ...over, body: full }, hosts) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [post, decision, replacement, rewrites, added]);
 
@@ -689,6 +748,19 @@ export default function RefreshPost() {
               Sizes, materials, counts and colours change. This compares what the post says about the products it links to with their current product data, and suggests a corrected sentence only where they differ, quoting the data. Nothing changes until you accept it and update the post.
             </s-text>
             <ProductFacts decisions={decision} proposals={rewrites} onProposal={(p) => setRewrites((r) => ({ ...r, [p.id]: p }))} onDecide={(id, d) => set([id], d)} />
+          </s-stack>
+        </s-section>
+      ) : null}
+
+      {(["summary", "title_tag", "description_tag"] as FieldName[]).some((k) => data.fields[k].needed) ? (
+        <s-section heading="Listing and search fields">
+          <s-stack direction="block" gap="base">
+            <s-text color="subdued">
+              These are written only from what this post already says, with no new facts or figures. They are kept to the lengths search engines and blog listings use. Nothing changes until you accept it and update the post.
+            </s-text>
+            {(["summary", "title_tag", "description_tag"] as FieldName[]).filter((k) => data.fields[k].needed).map((k) => (
+              <FieldBlock key={k} field={k} current={data.fields[k].current} added={added[FIELD_IDS[k]]} decision={decision[FIELD_IDS[k]]} onAdd={(a) => setAdded((m) => ({ ...m, [a.id]: a }))} onDecide={(id, d) => set([id], d)} />
+            ))}
           </s-stack>
         </s-section>
       ) : null}
