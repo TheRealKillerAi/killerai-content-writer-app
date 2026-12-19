@@ -51,7 +51,7 @@ export type PostReview = {
 const strip = (h: string) => h.replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 
 export function hrefsOf(html: string): string[] {
-  return [...html.matchAll(/<a\s[^>]*href=["']([^"']*)["']/gi)].map((m) => m[1]);
+  return [...html.matchAll(/<a\s[^>]*?(?<![-\w])href\s*=\s*["']([^"']*)["']/gi)].map((m) => m[1]);
 }
 
 /** The path of a link when it points at this store (relative, or on one of the store's own hosts). */
