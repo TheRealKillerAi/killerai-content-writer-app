@@ -442,7 +442,7 @@ function FieldBlock({ field, current, added, decision, onAdd, onDecide }: { fiel
       </div>
       <s-stack direction="inline" gap="small">
         <s-button {...(f.state !== "idle" ? { loading: true } : {})} onClick={() => f.submit({ intent: "field", field }, { method: "POST" })}>
-          {added ? "Write it again" : `Write a ${FIELD_LABEL[field].toLowerCase()}`}
+          {added ? "Write it again" : field === "summary" ? "Write an excerpt" : `Write a ${FIELD_LABEL[field].toLowerCase()}`}
         </s-button>
       </s-stack>
       {f.data && !f.data.ok ? <s-text tone="critical">{f.data.message}</s-text> : null}

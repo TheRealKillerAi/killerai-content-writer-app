@@ -91,20 +91,31 @@ export async function writeField(field: FieldName, title: string, bodyHtml: stri
   // A title that already fits the search-title length is used as it is.
   if (field === "title_tag" && title.trim().length >= min && title.trim().length <= max) return { ok: true, text: title.trim() };
   try {
-    for (let attempt = 0; attempt < 2; attempt++) {
+    let why = "";
+    for (let attempt = 0; attempt < 3; attempt++) {
       const r = await chatJson<{ text?: string }>(
-        `You write ${FIELD_RULE[field]} for an existing blog post. It must be between ${min} and ${max} characters long, counting spaces.\n${RULES_COMMON}\n- Do not use quotation marks or the store's name.${field === "title_tag" ? "\n- Keep the main words of the post's own title." : ""}\n${guard(settings)}\nReturn ONLY JSON: {"text":"..."}`,
-        `TITLE: ${title}\n\nPOST\n${text.slice(0, 9000)}${attempt ? `\n\nYour last attempt was the wrong length. It must be ${min} to ${max} characters.` : ""}`,
-        { temperature: 0.2 },
+        `You write ${FIELD_RULE[field]} for an existing blog post. It must be between ${min} and ${max} characters long, counting spaces.\n${RULES_COMMON}\n- Do not use quotation marks or the store's name.\n- Never begin with "In this article", "In this post" or "Discover". Say what the reader gets.${field === "title_tag" ? "\n- Keep the main words of the post's own title." : ""}\n${guard(settings)}\nReturn ONLY JSON: {"text":"..."}`,
+        `TITLE: ${title}\n\nPOST\n${text.slice(0, 9000)}${why ? `\n\nYour last attempt was rejected: ${why} Write a different one that fixes this.` : ""}`,
+        { temperature: 0.3 },
       );
-      const out = String(r.json.text ?? "").replace(/\s+/g, " ").replace(/^["'“]|["'”]$/g, "").trim();
-      if (!out || out.length < min || out.length > max) continue;
-      if (SELF_REF.test(out)) continue;
-      const allowed = new Set(numbersIn(text + " " + title));
-      if (numbersIn(out).some((x) => !allowed.has(x))) continue;
-      return { ok: true, text: out };
+      let out = String(r.json.text ?? "").replace(/\s+/g, " ").replace(/^["'“]|["'”]$/g, "").trim();
+      // Slightly too long: cut back to the last full sentence if that still leaves enough.
+      if (out.length > max) {
+        const cut = out.slice(0, max + 1).replace(/[^.!?]*$/, "").trim();
+        if (cut.length >= min) out = cut;
+      }
+      if (!out) why = "it was empty.";
+      else if (out.length < min || out.length > max) why = `it was ${out.length} characters; it must be ${min} to ${max}.`;
+      else if (SELF_REF.test(out) || /^in this (article|post)/i.test(out)) why = "it referred to the post or article itself.";
+      else {
+        const allowed = new Set(numbersIn(text + " " + title));
+        const stray = numbersIn(out).filter((x) => !allowed.has(x));
+        if (stray.length) why = `it used ${stray.join(", ")}, which is not in the post.`;
+        else return { ok: true, text: out };
+      }
+      console.error(`field ${field} attempt ${attempt + 1} rejected: ${why}`);
     }
-    return { ok: false, message: `We couldn't write a ${FIELD_LABEL[field].toLowerCase()} that passed our checks. Please try again.` };
+    return { ok: false, message: `We couldn't write ${field === "summary" ? "an excerpt" : "a " + FIELD_LABEL[field].toLowerCase()} that passed our checks. Please try again.` };
   } catch (e) {
     console.error("field failed", e);
     return { ok: false, message: e instanceof LlmError ? e.message : "Something went wrong. Please try again." };
