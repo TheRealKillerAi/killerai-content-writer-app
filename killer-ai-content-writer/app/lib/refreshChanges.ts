@@ -5,7 +5,9 @@ import { storePath, type BlogPost, type RefreshContext } from "./refresh";
 
 const ANCHOR = /<a\b[^>]*>([\s\S]*?)<\/a>/gi;
 const strip = (h: string) => h.replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
-const hrefOf = (anchor: string) => /\bhref\s*=\s*["']([^"']*)["']/i.exec(anchor)?.[1] ?? "";
+// Shopify's editor keeps a second copy of each address in data-mce-href; only the real href counts.
+const hrefOf = (anchor: string) => /(?<![-\w])href\s*=\s*["']([^"']*)["']/i.exec(anchor)?.[1] ?? "";
+const dropMceHref = (tag: string) => tag.replace(/\sdata-mce-href\s*=\s*(["'])[^"']*\1/gi, "");
 
 export type LinkInfo = { index: number; href: string; text: string; start: number; end: number; rule: RuleId | null; detail: string };
 
@@ -183,7 +185,8 @@ export function applyChanges(html: string, accepted: { index: number; href: stri
     if (w && hrefOf(whole) === w.href) {
       applied.push(idx);
       const to = w.newHref && safeStorePath(w.newHref);
-      return to ? whole.replace(/(\bhref\s*=\s*)(["'])[^"']*\2/i, `$1"${to}"`) : inner;
+      // The editor's own copy of the old address goes too, or it can bring the old link back when the post is opened and saved in Shopify.
+      return to ? dropMceHref(whole.replace(/((?<![-\w])href\s*=\s*)(["'])[^"']*\2/i, `$1"${to}"`)) : inner;
     }
     return whole;
   });
