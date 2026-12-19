@@ -1,7 +1,7 @@
 // AI Refresh, stage 3: adding what an old post is missing (a TL;DR, an FAQ, links to your own pages). Pure code shared by server and screen.
 import { addInternalLinks, type LinkTargets } from "./pipeline/links";
 import { tldrHtml, type TldrStyle } from "./tldr";
-import type { BlogPost } from "./refresh";
+import { hrefsOf, type BlogPost } from "./refresh";
 import type { Change } from "./refreshChanges";
 
 const strip = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
@@ -40,9 +40,11 @@ export function proposeLinkAdds(post: BlogPost, targets: LinkTargets): Change[] 
   const res = addInternalLinks(md, t, { collections: true, articles: true }, post.title, "");
   const lines = res.md.split("\n");
   const out: Change[] = [];
+  // A page the post already links to is never offered again.
+  const linked = new Set(hrefsOf(post.body).map((h) => h.trim().replace(/^https?:\/\/[^/]+/i, "").split(/[?#]/)[0].replace(/\/$/, "")));
   lines.forEach((line, i) => {
     const m = /\[([^\]]+)\]\(([^)]+)\)/.exec(line);
-    if (!m || bl[i].type !== "p") return;
+    if (!m || bl[i].type !== "p" || linked.has(m[2].replace(/\/$/, ""))) return;
     const at = line.indexOf(m[0]);
     const pre = strip(line.slice(0, at));
     const post_ = strip(line.slice(at + m[0].length));

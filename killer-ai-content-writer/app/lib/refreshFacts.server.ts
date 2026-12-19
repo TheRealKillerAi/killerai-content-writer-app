@@ -38,7 +38,8 @@ export async function checkProductFacts(
     if (!handles.length) return { ok: false, message: "This post doesn't link to any of your products, so there is nothing to compare it with." };
     const loaded: { title: string; plain: string }[] = [];
     for (const h of handles) {
-      const res = await admin.graphql(`#graphql query ByHandle($h: String!) { productByIdentifier(identifier: { handle: $h }) { id title status } }`, { variables: { h } });
+      const res = await admin.graphql(`#graphql
+      query ByHandle($h: String!) { productByIdentifier(identifier: { handle: $h }) { id title status } }`, { variables: { h } });
       const p = (await res.json()).data?.productByIdentifier as { id: string; title: string; status: string } | null;
       if (!p || p.status !== "ACTIVE") continue;
       const prod = await getProduct(admin, p.id);
